@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Student, ViolationRecord, GatewayConfig, FailedDispatchRecord } from '../types';
+import { Student, ViolationRecord, BonusRecord, GatewayConfig, FailedDispatchRecord } from '../types';
 import {
   dispatchMessageDirectly,
   copyToClipboard,
@@ -43,6 +43,7 @@ import {
 export interface BulkSendTarget {
   student: Student;
   records: ViolationRecord[];
+  bonusRecords?: BonusRecord[];
   message: string;
   date: string;
 }
@@ -542,6 +543,9 @@ export const BulkSendModal: React.FC<BulkSendModalProps> = ({
                       <span className="font-extrabold text-sm text-slate-900">{activeTarget.student.name}</span>
                       <span className="text-xs font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200">
                         {activeTarget.records.length} lỗi vi phạm
+                        {(activeTarget.bonusRecords?.length || 0) > 0 && (
+                          <span className="text-emerald-600"> • +{(activeTarget.bonusRecords || []).reduce((s, r) => s + r.pointsAdded, 0)}đ cộng</span>
+                        )}
                       </span>
                     </div>
 
@@ -659,6 +663,9 @@ export const BulkSendModal: React.FC<BulkSendModalProps> = ({
                           <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500 mt-0.5">
                             <span>{t.student.parentPhone || 'Chưa có SĐT'}</span>
                             <span className="text-[10px] text-rose-600 font-semibold">{t.records.length} lỗi</span>
+                            {(t.bonusRecords?.length || 0) > 0 && (
+                              <span className="text-[10px] text-emerald-600 font-semibold">+{(t.bonusRecords || []).reduce((s, r) => s + r.pointsAdded, 0)}đ cộng</span>
+                            )}
                           </div>
                           {status === 'failed' && reason && (
                             <p className="text-[10px] text-rose-600 font-medium mt-0.5 truncate">⚠️ {reason}</p>

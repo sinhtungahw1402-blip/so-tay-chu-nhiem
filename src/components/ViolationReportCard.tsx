@@ -1,6 +1,7 @@
 import React from 'react';
 import { StudentViolationSummary, ClassInfo } from '../types';
 import { formatDateVN, getDayOfWeekVN } from '../utils/date';
+import { formatScoreFormula } from '../utils/scoring';
 import { Award, AlertCircle, CheckCircle, GraduationCap } from 'lucide-react';
 
 interface ViolationReportCardProps {
@@ -16,7 +17,8 @@ export const ViolationReportCard: React.FC<ViolationReportCardProps> = ({
   timePeriodLabel,
   cardRef,
 }) => {
-  const { student, records, totalViolations, currentScore, rank } = summary;
+  const { student, records, totalViolations, totalPointsDeducted, bonusRecords, totalBonusRecords, totalPointsAdded, currentScore, rank } = summary;
+  const formula = formatScoreFormula(classInfo.initialScore, totalPointsAdded, totalPointsDeducted, currentScore);
 
   const rankColor = {
     'Tốt': 'bg-emerald-100 text-emerald-800 border-emerald-300',
@@ -85,23 +87,80 @@ export const ViolationReportCard: React.FC<ViolationReportCardProps> = ({
       </div>
 
       {/* Summary Score Badges */}
-      <div className="grid grid-cols-3 gap-2 mb-4 text-center">
+      <div className="grid grid-cols-4 gap-2 mb-2 text-center">
+        <div className="bg-emerald-50 p-2.5 rounded-xl border border-emerald-200">
+          <span className="text-[10px] text-slate-500 uppercase font-semibold block">Điểm cộng</span>
+          <span className="text-base font-black text-emerald-600">+{totalPointsAdded}</span>
+          <span className="text-[10px] text-slate-500 ml-0.5 block">{totalBonusRecords} lượt</span>
+        </div>
+
         <div className="bg-slate-100 p-2.5 rounded-xl border border-slate-200">
           <span className="text-[10px] text-slate-500 uppercase font-semibold block">Vi phạm</span>
           <span className="text-base font-black text-rose-600">{totalViolations}</span>
-          <span className="text-[10px] text-slate-500 ml-0.5">lần</span>
+          <span className="text-[10px] text-slate-500 ml-0.5 block">-{totalPointsDeducted}đ</span>
         </div>
 
         <div className="bg-slate-100 p-2.5 rounded-xl border border-slate-200">
           <span className="text-[10px] text-slate-500 uppercase font-semibold block">Điểm nề nếp</span>
           <span className="text-base font-black text-blue-600">{currentScore}</span>
-          <span className="text-[10px] text-slate-500 ml-0.5">/ 100</span>
+          <span className="text-[10px] text-slate-500 ml-0.5 block">/ 100</span>
         </div>
 
         <div className={`p-2.5 rounded-xl border ${rankColor} flex flex-col justify-center items-center`}>
           <span className="text-[10px] uppercase font-semibold block">Xếp loại</span>
           <span className="text-xs font-black">{rank}</span>
         </div>
+      </div>
+
+      <p className="text-center text-[11px] font-bold text-slate-600 mb-4">
+        Điểm nề nếp = {formula}
+      </p>
+
+      {/* Bonus Details */}
+      <div className="mb-4">
+        <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+          <Award className="w-3.5 h-3.5 text-emerald-600" />
+          <span>Chi tiết điểm cộng (+{totalPointsAdded}đ)</span>
+        </h4>
+
+        {totalBonusRecords === 0 ? (
+          <p className="text-[11px] text-slate-500 italic">Điểm cộng: 0 (không có)</p>
+        ) : (
+          <div className="border border-emerald-200 rounded-xl overflow-hidden text-xs">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-emerald-50 text-slate-600 border-b border-emerald-200 text-[11px]">
+                  <th className="py-1.5 px-2 font-bold">Ngày</th>
+                  <th className="py-1.5 px-2 font-bold">Nội dung điểm cộng</th>
+                  <th className="py-1.5 px-2 font-bold text-right">Cộng</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-[11px]">
+                {bonusRecords.map((r, i) => (
+                  <tr key={i} className="hover:bg-slate-50">
+                    <td className="py-1.5 px-2 align-top text-slate-500 font-medium whitespace-nowrap">
+                      {formatDateVN(r.date)}
+                      <span className="block text-[9px] text-slate-400">{getDayOfWeekVN(r.date)}</span>
+                    </td>
+                    <td className="py-1.5 px-2 align-top text-slate-800">
+                      <div className="font-semibold text-slate-900">{r.categoryName}</div>
+                      {(r.period || r.subject || r.note) && (
+                        <div className="text-[10px] text-slate-500">
+                          {r.period ? `${r.period} ` : ''}
+                          {r.subject ? `• Môn ${r.subject} ` : ''}
+                          {r.note ? `• ${r.note}` : ''}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-1.5 px-2 align-top text-right font-bold text-emerald-600 whitespace-nowrap">
+                      +{r.pointsAdded}đ
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Violations List or Commendation */}

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Student, ViolationRecord, ClassInfo, StudentViolationSummary, TimeFilterType } from '../types';
+import { Student, ViolationRecord, BonusRecord, ClassInfo, StudentViolationSummary, TimeFilterType } from '../types';
 import {
   getCurrentWeekRange,
   getLastWeekRange,
@@ -10,6 +10,7 @@ import {
   formatDateVN,
   getDayOfWeekVN
 } from '../utils/date';
+import { buildStudentSummary, formatScoreFormula } from '../utils/scoring';
 import { exportViolationReportToExcel } from '../utils/excel';
 import { copyToClipboard, generateCompactPeriodMessage } from '../utils/zalo';
 import { BulkSendTarget } from '../components/BulkSendModal';
@@ -32,6 +33,7 @@ import {
 interface ReportsViewProps {
   students: Student[];
   records: ViolationRecord[];
+  bonusRecords: BonusRecord[];
   classInfo: ClassInfo;
   onOpenSendZalo: (summary: StudentViolationSummary, timePeriodLabel: string) => void;
   onOpenBulkSend: (
@@ -48,6 +50,7 @@ interface ReportsViewProps {
 export const ReportsView: React.FC<ReportsViewProps> = ({
   students,
   records,
+  bonusRecords,
   classInfo,
   onOpenSendZalo,
   onOpenBulkSend,
@@ -121,32 +124,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   // Filter records within the date range
   const filteredRecords = records.filter(r => r.date >= startDate && r.date <= endDate);
+  const filteredBonusRecords = bonusRecords.filter(r => r.date >= startDate && r.date <= endDate);
 
-  // Calculate summaries for each student
+  // Calculate summaries for each student — một nguồn tính duy nhất (xem src/utils/scoring.ts):
+  // Điểm nề nếp = Điểm ban đầu + Tổng điểm cộng − Tổng điểm trừ, giới hạn [0, 100].
   const summaries: StudentViolationSummary[] = students.map(student => {
     const studentRecords = filteredRecords.filter(r => r.studentId === student.id);
-    const totalPointsDeducted = studentRecords.reduce((acc, r) => acc + r.pointsDeducted, 0);
-    const currentScore = Math.max(0, (classInfo.initialScore || 100) - totalPointsDeducted);
-
-    let rank: 'Tốt' | 'Khá' | 'Đạt' | 'Cần rèn luyện' = 'Tốt';
-    if (studentRecords.length === 0 || currentScore >= 95) {
-      rank = 'Tốt';
-    } else if (currentScore >= 80) {
-      rank = 'Khá';
-    } else if (currentScore >= 65) {
-      rank = 'Đạt';
-    } else {
-      rank = 'Cần rèn luyện';
-    }
-
-    return {
-      student,
-      records: studentRecords,
-      totalViolations: studentRecords.length,
-      totalPointsDeducted,
-      currentScore,
-      rank,
-    };
+    const studentBonusRecords = filteredBonusRecords.filter(r => r.studentId === student.id);
+    return buildStudentSummary(student, studentRecords, studentBonusRecords, classInfo);
   });
 
   // Filter view based on viewFilter
@@ -162,6 +147,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const totalClassViolations = filteredRecords.length;
   const totalViolatedStudents = summaries.filter(s => s.totalViolations > 0).length;
   const goodStudentsCount = students.length - totalViolatedStudents;
+  const totalClassBonusRecords = filteredBonusRecords.length;
+  const totalClassPointsAdded = filteredBonusRecords.reduce((sum, r) => sum + r.pointsAdded, 0);
+  const studentsWithBonusCount = summaries.filter(s => s.totalBonusRecords > 0).length;
 
   // Export full class summary to Excel
   const handleExportExcel = () => {
@@ -182,14 +170,23 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       `📊 Tổng kết chung:`,
       `- Sĩ số: ${students.length} học sinh`,
       `- Số học sinh thực hiện tốt (0 vi phạm): ${goodStudentsCount} em 🌸`,
-      `- Số học sinh có vi phạm: ${totalViolatedStudents} em (${totalClassViolations} lượt vi phạm)`,
+      `- Số học sinh có vi phạm: ${totalViolatedStudents} em (${totalClassViolations} lượt vi phạm, -${summaries.reduce((s, x) => s + x.totalPointsDeducted, 0)}đ)`,
+      `- Điểm cộng trong kỳ: ${totalClassBonusRecords} lượt (+${totalClassPointsAdded}đ), ${studentsWithBonusCount} em được cộng điểm ✨`,
       ``,
     ];
 
     if (totalViolatedStudents > 0) {
       textLines.push(`📋 Danh sách học sinh có vi phạm:`);
       sortSummariesByMode(summaries.filter(s => s.totalViolations > 0), sortBy).forEach((s, idx) => {
-        textLines.push(`${idx + 1}. Em ${s.student.name} (${s.student.group || 'Tổ'}): ${s.totalViolations} lỗi (-${s.totalPointsDeducted}đ) -> Còn ${s.currentScore}đ [Xếp loại: ${s.rank}]`);
+        textLines.push(`${idx + 1}. Em ${s.student.name} (${s.student.group || 'Tổ'}): ${s.totalViolations} lỗi (-${s.totalPointsDeducted}đ), +${s.totalPointsAdded}đ cộng -> Còn ${s.currentScore}đ [Xếp loại: ${s.rank}]`);
+      });
+      textLines.push(``);
+    }
+
+    if (studentsWithBonusCount > 0) {
+      textLines.push(`🌟 Học sinh được cộng điểm nhiều nhất:`);
+      sortSummariesByMode(summaries.filter(s => s.totalBonusRecords > 0), 'bonus').slice(0, 5).forEach((s, idx) => {
+        textLines.push(`${idx + 1}. Em ${s.student.name}: +${s.totalPointsAdded}đ (${s.totalBonusRecords} lượt) -> ${s.currentScore}đ [Xếp loại: ${s.rank}]`);
       });
       textLines.push(``);
     }
@@ -219,6 +216,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     const targets: BulkSendTarget[] = violatedSummaries.map(s => ({
       student: s.student,
       records: s.records,
+      bonusRecords: s.bonusRecords,
       date: startDate,
       message: generateCompactPeriodMessage(
         s.student.name,
@@ -227,7 +225,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         s.records,
         s.totalViolations,
         s.currentScore,
-        s.rank
+        s.rank,
+        s.bonusRecords,
+        s.totalPointsAdded,
+        classInfo.initialScore
       ),
     }));
 
@@ -356,6 +357,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </div>
       </div>
 
+      {/* Bonus summary strip */}
+      <div className="bg-emerald-50 p-3 rounded-2xl border border-emerald-200/80 shadow-xs flex items-center justify-between text-xs">
+        <span className="font-bold text-emerald-800">✨ Điểm cộng trong kỳ</span>
+        <span className="font-bold text-emerald-700">
+          {totalClassBonusRecords} lượt • +{totalClassPointsAdded}đ • {studentsWithBonusCount} em được cộng
+        </span>
+      </div>
+
       {/* PROMINENT BULK SEND FOR PERIOD BUTTONS */}
       {totalViolatedStudents > 0 && (
         <div className="space-y-2">
@@ -441,7 +450,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           <ArrowUpDown className="w-3.5 h-3.5 text-indigo-600" />
           <span>Xếp thứ tự:</span>
         </span>
-        <div className="flex gap-1.5">
+        <div className="flex gap-1.5 flex-wrap justify-end">
           <button
             type="button"
             onClick={() => setSortBy('violations')}
@@ -463,6 +472,28 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             }`}
           >
             Điểm trừ nhiều nhất
+          </button>
+          <button
+            type="button"
+            onClick={() => setSortBy('score')}
+            className={`px-2.5 py-1 rounded-xl font-bold border transition-all ${
+              sortBy === 'score'
+                ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            Điểm nề nếp thấp nhất
+          </button>
+          <button
+            type="button"
+            onClick={() => setSortBy('bonus')}
+            className={`px-2.5 py-1 rounded-xl font-bold border transition-all ${
+              sortBy === 'bonus'
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            Điểm cộng nhiều nhất
           </button>
         </div>
       </div>
@@ -509,12 +540,25 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       <p className="text-[10px] text-slate-500 mt-0.5">
                         {summary.student.group || 'Tổ 1'} • Điểm nề nếp:{' '}
                         <strong className="text-slate-800">{summary.currentScore}đ</strong>
+                        <span className="text-slate-500 ml-1">
+                          ({formatScoreFormula(classInfo.initialScore, summary.totalPointsAdded, summary.totalPointsDeducted, summary.currentScore)})
+                        </span>
+                      </p>
+                      <p className="text-[10px] text-slate-500 mt-0.5">
                         {summary.totalViolations > 0 ? (
-                          <span className="text-rose-600 font-bold ml-1">
-                            ({summary.totalViolations} lỗi, -{summary.totalPointsDeducted}đ)
+                          <span className="text-rose-600 font-bold">
+                            {summary.totalViolations} lỗi, -{summary.totalPointsDeducted}đ
                           </span>
                         ) : (
-                          <span className="text-emerald-600 font-semibold ml-1">(0 lỗi)</span>
+                          <span className="text-emerald-600 font-semibold">0 lỗi</span>
+                        )}
+                        <span className="text-slate-400 mx-1">•</span>
+                        {summary.totalBonusRecords > 0 ? (
+                          <span className="text-emerald-600 font-bold">
+                            {summary.totalBonusRecords} lượt cộng, +{summary.totalPointsAdded}đ
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">0 điểm cộng</span>
                         )}
                       </p>
                     </div>
@@ -579,6 +623,35 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         ))}
                       </div>
                     )}
+
+                    <div className="pt-1">
+                      <span className="text-[11px] font-bold text-emerald-700">Chi tiết điểm cộng trong kỳ (+{summary.totalPointsAdded}đ):</span>
+                      {summary.bonusRecords.length === 0 ? (
+                        <p className="text-xs text-slate-500 py-1">Điểm cộng: 0 (không có)</p>
+                      ) : (
+                        <div className="space-y-1.5 mt-1">
+                          {summary.bonusRecords.map((r, i) => (
+                            <div
+                              key={i}
+                              className="p-2 bg-emerald-50/70 rounded-xl border border-emerald-100 flex items-start justify-between text-xs"
+                            >
+                              <div>
+                                <p className="font-bold text-slate-800">{r.categoryName}</p>
+                                <p className="text-[10px] text-slate-500">
+                                  {formatDateVN(r.date)} ({getDayOfWeekVN(r.date)})
+                                  {r.period ? ` • ${r.period}` : ''}
+                                  {r.subject ? ` • Môn ${r.subject}` : ''}
+                                  {r.note ? ` • ${r.note}` : ''}
+                                </p>
+                              </div>
+                              <span className="text-xs font-bold text-emerald-600 whitespace-nowrap ml-2">
+                                +{r.pointsAdded}đ
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

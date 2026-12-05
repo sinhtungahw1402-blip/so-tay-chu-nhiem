@@ -1,10 +1,12 @@
-import { ClassInfo, Student, ViolationCategory, ViolationRecord, AppBackupData, FailedDispatchRecord, GatewayConfig } from '../types';
+import { ClassInfo, Student, ViolationCategory, ViolationRecord, AppBackupData, FailedDispatchRecord, GatewayConfig, BonusCategory, BonusRecord } from '../types';
 
 const STORAGE_KEYS = {
   CLASS_INFO: 'sochunhiem_class_info_v1',
   STUDENTS: 'sochunhiem_students_v1',
   CATEGORIES: 'sochunhiem_categories_v1',
   RECORDS: 'sochunhiem_records_v1',
+  BONUS_CATEGORIES: 'sochunhiem_bonus_categories_v1',
+  BONUS_RECORDS: 'sochunhiem_bonus_records_v1',
   FAILED_DISPATCHES: 'sochunhiem_failed_dispatches_v1',
   GATEWAY_CONFIG: 'sochunhiem_gateway_config_v1',
 };
@@ -49,6 +51,27 @@ export const DEFAULT_VIOLATION_CATEGORIES: ViolationCategory[] = [
   // Vệ sinh - Lao động
   { id: 'cat_15', name: 'Không trực nhật / Vệ sinh bẩn', group: 'Vệ sinh - Lao động', pointsDeducted: 3, severity: 'nhe' },
   { id: 'cat_16', name: 'Vứt rác bừa bãi trong lớp', group: 'Vệ sinh - Lao động', pointsDeducted: 2, severity: 'nhe' },
+];
+
+export const DEFAULT_BONUS_CATEGORIES: BonusCategory[] = [
+  // Học tập
+  { id: 'bonus_1', name: 'Phát biểu bài / Xây dựng bài', group: 'Học tập', pointsAdded: 2 },
+  { id: 'bonus_2', name: 'Đạt điểm 9–10 trong kiểm tra', group: 'Học tập', pointsAdded: 3 },
+  { id: 'bonus_3', name: 'Làm bài tập đầy đủ, đúng hạn', group: 'Học tập', pointsAdded: 1 },
+  { id: 'bonus_4', name: 'Giúp bạn học tập', group: 'Học tập', pointsAdded: 2 },
+
+  // Phong trào - Rèn luyện
+  { id: 'bonus_5', name: 'Tham gia phong trào / Văn nghệ / Thể thao', group: 'Phong trào - Rèn luyện', pointsAdded: 3 },
+  { id: 'bonus_6', name: 'Đạt giải trong phong trào, cuộc thi', group: 'Phong trào - Rèn luyện', pointsAdded: 5 },
+  { id: 'bonus_7', name: 'Trực nhật tốt / Vệ sinh tốt', group: 'Phong trào - Rèn luyện', pointsAdded: 1 },
+
+  // Kỷ luật - Tác phong
+  { id: 'bonus_8', name: 'Nhặt được của rơi trả lại người mất', group: 'Kỷ luật - Tác phong', pointsAdded: 2 },
+  { id: 'bonus_9', name: 'Làm việc tốt, giúp đỡ bạn', group: 'Kỷ luật - Tác phong', pointsAdded: 2 },
+  { id: 'bonus_10', name: 'Gương mẫu, chấp hành tốt nội quy', group: 'Kỷ luật - Tác phong', pointsAdded: 2 },
+
+  // Khác
+  { id: 'bonus_11', name: 'Điểm cộng khác do GVCN ghi nhận', group: 'Khác', pointsAdded: 1 },
 ];
 
 export const SAMPLE_STUDENTS: Student[] = [
@@ -124,6 +147,39 @@ export function saveRecords(records: ViolationRecord[]): void {
   localStorage.setItem(STORAGE_KEYS.RECORDS, JSON.stringify(records));
 }
 
+// Bonus Categories & Records (Điểm cộng)
+// Dữ liệu cũ chưa có 2 khóa này vẫn đọc bình thường: danh mục mặc định, 0 lượt cộng.
+export function getStoredBonusCategories(): BonusCategory[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.BONUS_CATEGORIES);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEYS.BONUS_CATEGORIES, JSON.stringify(DEFAULT_BONUS_CATEGORIES));
+      return DEFAULT_BONUS_CATEGORIES;
+    }
+    return JSON.parse(raw);
+  } catch {
+    return DEFAULT_BONUS_CATEGORIES;
+  }
+}
+
+export function saveBonusCategories(categories: BonusCategory[]): void {
+  localStorage.setItem(STORAGE_KEYS.BONUS_CATEGORIES, JSON.stringify(categories));
+}
+
+export function getStoredBonusRecords(): BonusRecord[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.BONUS_RECORDS);
+    if (!raw) return [];
+    return JSON.parse(raw);
+  } catch {
+    return [];
+  }
+}
+
+export function saveBonusRecords(records: BonusRecord[]): void {
+  localStorage.setItem(STORAGE_KEYS.BONUS_RECORDS, JSON.stringify(records));
+}
+
 // Failed Dispatches Log
 export function getStoredFailedDispatches(): FailedDispatchRecord[] {
   try {
@@ -168,13 +224,15 @@ export function saveGatewayConfig(config: GatewayConfig): void {
 // Backup & Restore
 export function createBackupPayload(): AppBackupData {
   return {
-    version: '1.1.0',
+    version: '1.2.0',
     appName: 'SoChuNhiemSo',
     exportedAt: new Date().toISOString(),
     classInfo: getStoredClassInfo(),
     students: getStoredStudents(),
     violationCategories: getStoredCategories(),
     violationRecords: getStoredRecords(),
+    bonusCategories: getStoredBonusCategories(),
+    bonusRecords: getStoredBonusRecords(),
     failedDispatches: getStoredFailedDispatches(),
     gatewayConfig: getStoredGatewayConfig(),
   };
@@ -190,6 +248,10 @@ export function restoreBackupPayload(data: AppBackupData, mode: 'overwrite' | 'm
     saveStudents(data.students);
     saveCategories(data.violationCategories || DEFAULT_VIOLATION_CATEGORIES);
     saveRecords(data.violationRecords || []);
+    // File sao lưu cũ (không có trường điểm cộng) vẫn phục hồi được: giữ danh mục
+    // mặc định và 0 lượt cộng, không mất dữ liệu cũ.
+    saveBonusCategories(data.bonusCategories || DEFAULT_BONUS_CATEGORIES);
+    saveBonusRecords(data.bonusRecords || []);
     if (data.failedDispatches) saveFailedDispatches(data.failedDispatches);
     if (data.gatewayConfig) saveGatewayConfig(data.gatewayConfig);
   } else {
@@ -213,6 +275,18 @@ export function restoreBackupPayload(data: AppBackupData, mode: 'overwrite' | 'm
     (data.violationRecords || []).forEach(r => recordMap.set(r.id, r));
     saveRecords(Array.from(recordMap.values()));
 
+    const curBonusCategories = getStoredBonusCategories();
+    const bonusCatMap = new Map<string, BonusCategory>();
+    curBonusCategories.forEach(c => bonusCatMap.set(c.id, c));
+    (data.bonusCategories || []).forEach(c => bonusCatMap.set(c.id, c));
+    saveBonusCategories(Array.from(bonusCatMap.values()));
+
+    const curBonusRecords = getStoredBonusRecords();
+    const bonusRecordMap = new Map<string, BonusRecord>();
+    curBonusRecords.forEach(r => bonusRecordMap.set(r.id, r));
+    (data.bonusRecords || []).forEach(r => bonusRecordMap.set(r.id, r));
+    saveBonusRecords(Array.from(bonusRecordMap.values()));
+
     if (data.failedDispatches && data.failedDispatches.length > 0) {
       addFailedDispatches(data.failedDispatches);
     }
@@ -226,6 +300,8 @@ export function clearAllData(): void {
   localStorage.removeItem(STORAGE_KEYS.STUDENTS);
   localStorage.removeItem(STORAGE_KEYS.CATEGORIES);
   localStorage.removeItem(STORAGE_KEYS.RECORDS);
+  localStorage.removeItem(STORAGE_KEYS.BONUS_CATEGORIES);
+  localStorage.removeItem(STORAGE_KEYS.BONUS_RECORDS);
   localStorage.removeItem(STORAGE_KEYS.FAILED_DISPATCHES);
   localStorage.removeItem(STORAGE_KEYS.GATEWAY_CONFIG);
 }

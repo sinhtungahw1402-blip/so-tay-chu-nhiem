@@ -7,12 +7,14 @@ interface BottomNavProps {
   activeTab: TabType;
   onChangeTab: (tab: TabType) => void;
   todayViolationCount: number;
+  todayBonusCount?: number;
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
   activeTab,
   onChangeTab,
   todayViolationCount,
+  todayBonusCount = 0,
 }) => {
   const tabs = [
     {
@@ -25,6 +27,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       label: 'Chấm lỗi',
       icon: CheckSquare,
       badge: todayViolationCount > 0 ? todayViolationCount : undefined,
+      bonusBadge: todayBonusCount > 0 ? todayBonusCount : undefined,
     },
     {
       id: 'students' as TabType,
@@ -70,6 +73,11 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                 {tab.badge !== undefined && (
                   <span className="absolute -top-1 -right-2 bg-rose-500 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full ring-2 ring-white">
                     {tab.badge > 99 ? '99+' : tab.badge}
+                  </span>
+                )}
+                {'bonusBadge' in tab && tab.bonusBadge !== undefined && (
+                  <span className="absolute -bottom-1 -right-2 bg-emerald-500 text-white text-[9px] font-bold px-1 py-0.2 rounded-full ring-2 ring-white">
+                    +{tab.bonusBadge > 99 ? '99+' : tab.bonusBadge}
                   </span>
                 )}
               </div>

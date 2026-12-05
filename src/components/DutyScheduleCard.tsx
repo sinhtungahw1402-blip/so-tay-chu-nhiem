@@ -57,7 +57,12 @@ export const DutyScheduleCard: React.FC<DutyScheduleCardProps> = ({
         </h2>
         <p className="text-[11px] font-bold text-orange-600 mt-0.5">{timePeriodLabel}</p>
         <p className="text-[10px] font-semibold text-slate-500 mt-0.5">
-          Xếp &amp; chia theo: <strong className="text-slate-700">{schedule.sortBy === 'points' ? 'Số điểm trừ nhiều nhất' : 'Số lỗi vi phạm nhiều nhất'}</strong>
+          Xếp &amp; chia theo: <strong className="text-slate-700">{
+            schedule.sortBy === 'points' ? 'Số điểm trừ nhiều nhất'
+            : schedule.sortBy === 'score' ? 'Điểm nề nếp thấp nhất (đã tính cả điểm cộng)'
+            : schedule.sortBy === 'bonus' ? 'Điểm cộng nhiều nhất'
+            : 'Số lỗi vi phạm nhiều nhất'
+          }</strong>
         </p>
       </div>
 
@@ -80,7 +85,13 @@ export const DutyScheduleCard: React.FC<DutyScheduleCardProps> = ({
                 <th className="py-1.5 px-2 font-bold w-8 text-center">#</th>
                 <th className="py-1.5 px-2 font-bold">Học sinh</th>
                 <th className="py-1.5 px-2 font-bold text-center">
-                  {schedule.sortBy === 'points' ? 'Điểm trừ (Số lỗi)' : 'Số lỗi (Điểm trừ)'}
+                  {schedule.sortBy === 'points'
+                    ? 'Điểm trừ (Số lỗi)'
+                    : schedule.sortBy === 'score'
+                      ? 'Điểm nề nếp (Số lỗi)'
+                      : schedule.sortBy === 'bonus'
+                        ? 'Điểm cộng (Số lỗi)'
+                        : 'Số lỗi (Điểm trừ)'}
                 </th>
                 <th className="py-1.5 px-2 font-bold text-right">Còn lại</th>
               </tr>
@@ -107,7 +118,11 @@ export const DutyScheduleCard: React.FC<DutyScheduleCardProps> = ({
                     <td className="py-1 px-2 text-center font-bold text-rose-600">
                       {schedule.sortBy === 'points'
                         ? `-${s.totalPointsDeducted}đ (${s.totalViolations} lỗi)`
-                        : `${s.totalViolations} lỗi (-${s.totalPointsDeducted}đ)`}
+                        : schedule.sortBy === 'score'
+                          ? `${s.currentScore}đ (${s.totalViolations} lỗi)`
+                          : schedule.sortBy === 'bonus'
+                            ? `+${s.totalPointsAdded}đ (${s.totalViolations} lỗi)`
+                            : `${s.totalViolations} lỗi (-${s.totalPointsDeducted}đ)`}
                     </td>
                     <td className="py-1 px-2 text-right font-extrabold text-slate-700">
                       {s.currentScore}đ

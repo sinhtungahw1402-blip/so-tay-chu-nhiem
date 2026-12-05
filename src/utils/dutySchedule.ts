@@ -1,7 +1,7 @@
 import { StudentViolationSummary } from '../types';
 
 export type DutySlotId = 't2' | 't3' | 't4' | 't5' | 't6_sang' | 't6_chieu';
-export type DutySortMode = 'violations' | 'points';
+export type DutySortMode = 'violations' | 'points' | 'score' | 'bonus';
 
 export interface DutyAssignee {
   summary: StudentViolationSummary;
@@ -29,6 +29,8 @@ export interface DutyScheduleResult {
  * Sắp xếp danh sách học sinh theo tiêu chí đã chọn:
  * - 'violations': Số lỗi nhiều nhất -> Điểm trừ nhiều nhất -> Điểm còn lại thấp nhất -> STT
  * - 'points': Điểm trừ nhiều nhất -> Điểm còn lại thấp nhất -> Số lỗi nhiều nhất -> STT
+ * - 'score': Điểm nề nếp thấp nhất (đã tính cả điểm cộng: 100 + cộng − trừ) -> Điểm trừ nhiều nhất -> Số lỗi nhiều nhất -> STT
+ * - 'bonus': Điểm cộng nhiều nhất -> Điểm nề nếp cao nhất -> Số lỗi ít nhất -> STT
  */
 export function sortSummariesByMode(
   summaries: StudentViolationSummary[],
@@ -40,6 +42,22 @@ export function sortSummariesByMode(
         b.totalPointsDeducted - a.totalPointsDeducted ||
         a.currentScore - b.currentScore ||
         b.totalViolations - a.totalViolations ||
+        a.student.stt - b.student.stt
+      );
+    }
+    if (mode === 'score') {
+      return (
+        a.currentScore - b.currentScore ||
+        b.totalPointsDeducted - a.totalPointsDeducted ||
+        b.totalViolations - a.totalViolations ||
+        a.student.stt - b.student.stt
+      );
+    }
+    if (mode === 'bonus') {
+      return (
+        b.totalPointsAdded - a.totalPointsAdded ||
+        b.currentScore - a.currentScore ||
+        a.totalViolations - b.totalViolations ||
         a.student.stt - b.student.stt
       );
     }
@@ -186,14 +204,22 @@ export function generateDutyScheduleText(
     return `[Lớp ${className}] TỔNG HỢP TRỰC NHẬT (${timePeriodLabel})\nCả lớp thực hiện rất tốt nội quy, không có học sinh vi phạm phải trực nhật tăng cường!`;
   }
 
-  const sortLabel = schedule.sortBy === 'points' ? 'Số điểm trừ nhiều nhất' : 'Số lỗi vi phạm nhiều nhất';
+  const sortLabel =
+    schedule.sortBy === 'points'
+      ? 'Số điểm trừ nhiều nhất'
+      : schedule.sortBy === 'score'
+        ? 'Điểm nề nếp thấp nhất (đã tính cả điểm cộng)'
+        : schedule.sortBy === 'bonus'
+          ? 'Điểm cộng nhiều nhất'
+          : 'Số lỗi vi phạm nhiều nhất';
   const displayTop = topLimit > 0 ? schedule.topViolators.slice(0, topLimit) : schedule.topViolators;
   const topLines = displayTop
-    .map((s, idx) =>
-      schedule.sortBy === 'points'
-        ? `${idx + 1}. ${s.student.name}: -${s.totalPointsDeducted}đ (${s.totalViolations} lỗi, còn ${s.currentScore}đ)`
-        : `${idx + 1}. ${s.student.name}: ${s.totalViolations} lỗi (-${s.totalPointsDeducted}đ, còn ${s.currentScore}đ)`
-    )
+    .map((s, idx) => {
+      const bonusPart = s.totalPointsAdded > 0 ? `, +${s.totalPointsAdded}đ cộng` : '';
+      return schedule.sortBy === 'points'
+        ? `${idx + 1}. ${s.student.name}: -${s.totalPointsDeducted}đ (${s.totalViolations} lỗi${bonusPart}, còn ${s.currentScore}đ)`
+        : `${idx + 1}. ${s.student.name}: ${s.totalViolations} lỗi (-${s.totalPointsDeducted}đ${bonusPart}, còn ${s.currentScore}đ)`;
+    })
     .join('\n');
 
   const moreNote =

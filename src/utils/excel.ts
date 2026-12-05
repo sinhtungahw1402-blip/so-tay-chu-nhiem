@@ -150,13 +150,39 @@ export function exportViolationReportToExcel(summaries: StudentViolationSummary[
     'SĐT Phụ huynh': item.student.parentPhone,
     'Số lần vi phạm': item.totalViolations,
     'Điểm trừ nề nếp': item.totalPointsDeducted,
+    'Số lượt cộng điểm': item.totalBonusRecords,
+    'Tổng điểm cộng': item.totalPointsAdded,
     'Điểm rèn luyện còn lại': item.currentScore,
+    'Điểm nề nếp (công thức)': `100 + ${item.totalPointsAdded} − ${item.totalPointsDeducted} = ${item.currentScore}`,
     'Xếp loại nề nếp': item.rank,
-    'Chi tiết lỗi': item.records.map(r => `${r.date}: ${r.categoryName}${r.note ? ` (${r.note})` : ''}`).join('; ')
+    'Chi tiết lỗi': item.records.map(r => `${r.date}: ${r.categoryName}${r.note ? ` (${r.note})` : ''}`).join('; '),
+    'Chi tiết điểm cộng': (item.bonusRecords || []).map(r => `${r.date}: ${r.categoryName} (+${r.pointsAdded}đ)${r.note ? ` (${r.note})` : ''}`).join('; ')
   }));
 
   const worksheet = XLSX.utils.json_to_sheet(exportData);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'TongHopLoi');
+
+  // Sheet chi tiết từng lượt cộng điểm (cùng kiểu với cột chi tiết lỗi)
+  const bonusRows: Record<string, string | number>[] = [];
+  summaries.forEach((item) => {
+    (item.bonusRecords || []).forEach((r) => {
+      bonusRows.push({
+        'STT': item.student.stt,
+        'Họ và tên': item.student.name,
+        'Tổ': item.student.group || '',
+        'Ngày': r.date,
+        'Nội dung điểm cộng': r.categoryName,
+        'Nhóm': r.group,
+        'Điểm cộng': r.pointsAdded,
+        'Tiết': r.period || '',
+        'Môn': r.subject || '',
+        'Ghi chú': r.note || '',
+      });
+    });
+  });
+  const bonusSheet = XLSX.utils.json_to_sheet(bonusRows);
+  XLSX.utils.book_append_sheet(workbook, bonusSheet, 'ChiTietDiemCong');
+
   XLSX.writeFile(workbook, `Bao_Cao_Ne_Nep_Lop_${className}_${timeLabel.replace(/\s+/g, '_')}.xlsx`);
 }

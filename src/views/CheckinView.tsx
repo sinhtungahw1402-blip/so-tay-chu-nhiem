@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Student, ViolationCategory, ViolationRecord, ViolationGroup, ClassInfo } from '../types';
+import { Student, ViolationCategory, ViolationRecord, ViolationGroup, ClassInfo, BonusCategory, BonusRecord, BonusGroup } from '../types';
 import { getTodayDateString, formatDateVN, getDayOfWeekVN } from '../utils/date';
 import { generateCompactDailyMessage } from '../utils/zalo';
 import { BulkSendTarget } from '../components/BulkSendModal';
@@ -15,17 +15,24 @@ import {
   BookOpen,
   AlertCircle,
   Send,
-  MessageCircle
+  MessageCircle,
+  Award,
+  MinusCircle
 } from 'lucide-react';
 
 interface CheckinViewProps {
   students: Student[];
   categories: ViolationCategory[];
   records: ViolationRecord[];
+  bonusCategories: BonusCategory[];
+  bonusRecords: BonusRecord[];
   classInfo: ClassInfo;
   onSaveRecords: (newRecords: ViolationRecord[]) => void;
   onDeleteRecord: (id: string) => void;
+  onSaveBonusRecords: (newRecords: BonusRecord[]) => void;
+  onDeleteBonusRecord: (id: string) => void;
   onOpenCategoryModal: () => void;
+  onOpenBonusCategoryModal: () => void;
   onOpenBulkSend: (
     targets: BulkSendTarget[],
     title: string,
@@ -41,15 +48,27 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
   students,
   categories,
   records,
+  bonusCategories,
+  bonusRecords,
   classInfo,
   onSaveRecords,
   onDeleteRecord,
+  onSaveBonusRecords,
+  onDeleteBonusRecord,
   onOpenCategoryModal,
+  onOpenBonusCategoryModal,
   onOpenBulkSend,
   onToast,
 }) => {
   const [selectedDate, setSelectedDate] = useState<string>(getTodayDateString());
   const [inputMode, setInputMode] = useState<'by_student' | 'by_category'>('by_student');
+  // Chế độ chấm: mặc định vẫn là "Chấm lỗi" để luồng cũ không thay đổi.
+  const [scoreMode, setScoreMode] = useState<'violation' | 'bonus'>('violation');
+  const isBonusMode = scoreMode === 'bonus';
+  const activeCategories = isBonusMode ? bonusCategories : categories;
+  const activeGroups: (ViolationGroup | BonusGroup)[] = isBonusMode
+    ? ['Học tập', 'Phong trào - Rèn luyện', 'Kỷ luật - Tác phong', 'Khác']
+    : ['Chuyên cần', 'Học tập', 'Kỷ luật - Tác phong', 'Vệ sinh - Lao động', 'Khác'];
 
   // Mode 1: By student state
   const [selectedStudentId, setSelectedStudentId] = useState<string>(students[0]?.id || '');
@@ -66,8 +85,18 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
   const [batchNote, setBatchNote] = useState<string>('');
   const [studentSearch, setStudentSearch] = useState<string>('');
 
+  // Đổi chế độ Chấm lỗi / Cộng điểm: xóa lựa chọn cũ để không chấm nhầm loại.
+  const handleSwitchScoreMode = (mode: 'violation' | 'bonus') => {
+    setScoreMode(mode);
+    setSelectedCatIds(new Set());
+    setSelectedStudentIds(new Set());
+    const firstCat = (mode === 'bonus' ? bonusCategories : categories)[0];
+    if (firstCat) setBatchCatId(firstCat.id);
+  };
+
   // Filter records for selected date
   const recordsForDate = records.filter(r => r.date === selectedDate);
+  const bonusRecordsForDate = bonusRecords.filter(r => r.date === selectedDate);
 
   // Group records by student for daily sending
   const dailyStudentMap = new Map<string, { student: Student; records: ViolationRecord[] }>();
@@ -82,8 +111,20 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
   });
   const dailyStudentsWithViolations = Array.from(dailyStudentMap.values());
 
-  // Group categories by ViolationGroup
-  const groups: ViolationGroup[] = ['Chuyên cần', 'Học tập', 'Kỷ luật - Tác phong', 'Vệ sinh - Lao động', 'Khác'];
+  // Group bonus records by student for the same day (để gửi kèm trong tin nhắn ngày)
+  const dailyBonusMap = new Map<string, BonusRecord[]>();
+  bonusRecordsForDate.forEach(r => {
+    const list = dailyBonusMap.get(r.studentId) || [];
+    list.push(r);
+    dailyBonusMap.set(r.studentId, list);
+  });
+
+  // Học sinh có ghi nhận trong ngày (vi phạm hoặc điểm cộng) — dùng cho gửi tin ngày
+  const dailyStudentIds = new Set<string>([
+    ...dailyStudentsWithViolations.map(item => item.student.id),
+    ...Array.from(dailyBonusMap.keys()),
+  ]);
+  const dailyStudents = students.filter(s => dailyStudentIds.has(s.id));
 
   // Toggle category in Mode 1
   const toggleCategory = (catId: string) => {
@@ -127,15 +168,45 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
       return;
     }
     if (selectedCatIds.size === 0) {
-      onToast('Vui lòng chọn ít nhất 1 lỗi vi phạm!', 'error');
+      onToast(isBonusMode ? 'Vui lòng chọn ít nhất 1 hạng mục điểm cộng!' : 'Vui lòng chọn ít nhất 1 lỗi vi phạm!', 'error');
       return;
     }
 
     const currentStudent = students.find(s => s.id === selectedStudentId);
     if (!currentStudent) return;
 
-    const newRecords: ViolationRecord[] = [];
     const nowIso = new Date().toISOString();
+
+    if (isBonusMode) {
+      const newBonusRecords: BonusRecord[] = [];
+      selectedCatIds.forEach(catId => {
+        const cat = bonusCategories.find(c => c.id === catId);
+        if (cat) {
+          newBonusRecords.push({
+            id: `bonus_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+            studentId: currentStudent.id,
+            studentName: currentStudent.name,
+            categoryId: cat.id,
+            categoryName: cat.name,
+            group: cat.group,
+            pointsAdded: cat.pointsAdded,
+            date: selectedDate,
+            period,
+            subject: subject.trim(),
+            note: note.trim(),
+            createdAt: nowIso,
+          });
+        }
+      });
+
+      onSaveBonusRecords(newBonusRecords);
+      setSelectedCatIds(new Set());
+      setNote('');
+      onToast(`Đã lưu ${newBonusRecords.length} điểm cộng cho em ${currentStudent.name}!`, 'success');
+      return;
+    }
+
+    const newRecords: ViolationRecord[] = [];
 
     selectedCatIds.forEach(catId => {
       const cat = categories.find(c => c.id === catId);
@@ -166,11 +237,44 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
   // Submit Mode 2
   const handleSaveByCategory = () => {
     if (!batchCatId) {
-      onToast('Vui lòng chọn lỗi vi phạm!', 'error');
+      onToast(isBonusMode ? 'Vui lòng chọn hạng mục điểm cộng!' : 'Vui lòng chọn lỗi vi phạm!', 'error');
       return;
     }
     if (selectedStudentIds.size === 0) {
-      onToast('Vui lòng chọn ít nhất 1 học sinh vi phạm!', 'error');
+      onToast(isBonusMode ? 'Vui lòng chọn ít nhất 1 học sinh được cộng điểm!' : 'Vui lòng chọn ít nhất 1 học sinh vi phạm!', 'error');
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+
+    if (isBonusMode) {
+      const currentCat = bonusCategories.find(c => c.id === batchCatId);
+      if (!currentCat) return;
+
+      const newBonusRecords: BonusRecord[] = [];
+      selectedStudentIds.forEach(stuId => {
+        const stu = students.find(s => s.id === stuId);
+        if (stu) {
+          newBonusRecords.push({
+            id: `bonus_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+            studentId: stu.id,
+            studentName: stu.name,
+            categoryId: currentCat.id,
+            categoryName: currentCat.name,
+            group: currentCat.group,
+            pointsAdded: currentCat.pointsAdded,
+            date: selectedDate,
+            period: batchPeriod,
+            note: batchNote.trim(),
+            createdAt: nowIso,
+          });
+        }
+      });
+
+      onSaveBonusRecords(newBonusRecords);
+      setSelectedStudentIds(new Set());
+      setBatchNote('');
+      onToast(`Đã lưu điểm cộng "${currentCat.name}" cho ${newBonusRecords.length} học sinh!`, 'success');
       return;
     }
 
@@ -178,7 +282,6 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
     if (!currentCat) return;
 
     const newRecords: ViolationRecord[] = [];
-    const nowIso = new Date().toISOString();
 
     selectedStudentIds.forEach(stuId => {
       const stu = students.find(s => s.id === stuId);
@@ -205,50 +308,58 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
     onToast(`Đã lưu lỗi "${currentCat.name}" cho ${newRecords.length} học sinh!`, 'success');
   };
 
-  // Trigger Bulk Send for the selected day
+  // Trigger Bulk Send for the selected day (gồm cả học sinh chỉ có điểm cộng)
   const handleOpenDailyBulkSend = () => {
-    if (dailyStudentsWithViolations.length === 0) {
-      onToast('Không có học sinh vi phạm nào trong ngày này để gửi!', 'info');
+    if (dailyStudents.length === 0) {
+      onToast('Không có học sinh nào có ghi nhận trong ngày này để gửi!', 'info');
       return;
     }
 
-    const targets: BulkSendTarget[] = dailyStudentsWithViolations.map(item => ({
-      student: item.student,
-      records: item.records,
-      date: selectedDate,
-      message: generateCompactDailyMessage(
-        item.student.name,
-        classInfo.className,
-        selectedDate,
-        item.records
-      ),
-    }));
+    const targets: BulkSendTarget[] = dailyStudents.map(student => {
+      const vRecords = dailyStudentMap.get(student.id)?.records || [];
+      const bRecords = dailyBonusMap.get(student.id) || [];
+      return {
+        student,
+        records: vRecords,
+        bonusRecords: bRecords,
+        date: selectedDate,
+        message: generateCompactDailyMessage(
+          student.name,
+          classInfo.className,
+          selectedDate,
+          vRecords,
+          bRecords
+        ),
+      };
+    });
 
     onOpenBulkSend(
       targets,
-      `Gửi vi phạm ngày ${formatDateVN(selectedDate)}`,
-      `Gửi tự động cho ${targets.length} phụ huynh có con vi phạm hôm nay`,
+      `Gửi tin nề nếp ngày ${formatDateVN(selectedDate)}`,
+      `Gửi tự động cho ${targets.length} phụ huynh có con được ghi nhận hôm nay`,
       'daily'
     );
   };
 
   // Trigger Send for a single student on the selected day
-  const handleSendSingleDaily = (item: { student: Student; records: ViolationRecord[] }) => {
+  const handleSendSingleDaily = (item: { student: Student; records: ViolationRecord[]; bonusRecords?: BonusRecord[] }) => {
     const target: BulkSendTarget = {
       student: item.student,
       records: item.records,
+      bonusRecords: item.bonusRecords || [],
       date: selectedDate,
       message: generateCompactDailyMessage(
         item.student.name,
         classInfo.className,
         selectedDate,
-        item.records
+        item.records,
+        item.bonusRecords || []
       ),
     };
 
     onOpenBulkSend(
       [target],
-      `Gửi vi phạm em ${item.student.name}`,
+      `Gửi tin nề nếp em ${item.student.name}`,
       `Gửi tin nề nếp ngày ${formatDateVN(selectedDate)}`
     );
   };
@@ -264,7 +375,7 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
             <Calendar className="w-5 h-5" />
           </div>
           <div>
-            <span className="text-[11px] font-bold text-slate-500 uppercase">Ngày chấm lỗi:</span>
+            <span className="text-[11px] font-bold text-slate-500 uppercase">Ngày {isBonusMode ? 'cộng điểm' : 'chấm lỗi'}:</span>
             <p className="text-xs font-bold text-slate-800">
               {getDayOfWeekVN(selectedDate)}, {formatDateVN(selectedDate)}
             </p>
@@ -279,6 +390,34 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
             className="text-xs font-bold px-2 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-700 focus:outline-none focus:border-blue-500"
           />
         </div>
+      </div>
+
+      {/* Score Mode Switcher: Chấm lỗi (-) / Cộng điểm (+) */}
+      <div className="grid grid-cols-2 gap-2 bg-slate-200/70 p-1 rounded-2xl">
+        <button
+          type="button"
+          onClick={() => handleSwitchScoreMode('violation')}
+          className={`py-2 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 ${
+            !isBonusMode
+              ? 'bg-white text-rose-600 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <MinusCircle className="w-4 h-4" />
+          <span>Chấm lỗi (−)</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => handleSwitchScoreMode('bonus')}
+          className={`py-2 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 ${
+            isBonusMode
+              ? 'bg-white text-emerald-600 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Award className="w-4 h-4" />
+          <span>Cộng điểm (+)</span>
+        </button>
       </div>
 
       {/* Mode Switcher Tabs */}
@@ -315,7 +454,7 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
           {/* Select Student */}
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Chọn học sinh vi phạm:
+              {isBonusMode ? 'Chọn học sinh được cộng điểm:' : 'Chọn học sinh vi phạm:'}
             </label>
             <select
               value={selectedStudentId}
@@ -334,21 +473,21 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-bold text-slate-700">
-                Đánh dấu các lỗi vi phạm:
+                {isBonusMode ? 'Đánh dấu các hạng mục điểm cộng:' : 'Đánh dấu các lỗi vi phạm:'}
               </label>
               <button
                 type="button"
-                onClick={onOpenCategoryModal}
+                onClick={isBonusMode ? onOpenBonusCategoryModal : onOpenCategoryModal}
                 className="text-[11px] font-bold text-amber-600 hover:text-amber-800 flex items-center gap-1"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Thêm lỗi mới</span>
+                <span>{isBonusMode ? 'Thêm điểm cộng mới' : 'Thêm lỗi mới'}</span>
               </button>
             </div>
 
             {/* Quick group filter pills */}
             <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar text-xs">
-              {['Tất cả', ...groups].map((grp) => (
+              {['Tất cả', ...activeGroups].map((grp) => (
                 <button
                   key={grp}
                   type="button"
@@ -364,12 +503,14 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
               ))}
             </div>
 
-            {/* Checklist of Violation Categories */}
+            {/* Checklist of Violation / Bonus Categories */}
             <div className="mt-2 space-y-1.5 max-h-56 overflow-y-auto pr-1">
-              {categories
+              {activeCategories
                 .filter(c => selectedGroupFilter === 'Tất cả' || c.group === selectedGroupFilter)
                 .map((cat) => {
                   const isChecked = selectedCatIds.has(cat.id);
+                  const isBonusCat = 'pointsAdded' in cat;
+                  const points = isBonusCat ? cat.pointsAdded : cat.pointsDeducted;
                   return (
                     <div
                       key={cat.id}
@@ -398,8 +539,12 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
                         </div>
                       </div>
 
-                      <span className="text-xs font-black text-rose-600 bg-rose-50 px-2 py-0.5 rounded-lg border border-rose-100">
-                        -{cat.pointsDeducted}đ
+                      <span className={`text-xs font-black px-2 py-0.5 rounded-lg border ${
+                        isBonusCat
+                          ? 'text-emerald-600 bg-emerald-50 border-emerald-100'
+                          : 'text-rose-600 bg-rose-50 border-rose-100'
+                      }`}>
+                        {isBonusCat ? `+${points}đ` : `-${points}đ`}
                       </span>
                     </div>
                   );
@@ -413,7 +558,7 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1 flex items-center gap-1">
                   <Clock className="w-3 h-3 text-slate-400" />
-                  <span>Tiết vi phạm</span>
+                  <span>Tiết ghi nhận</span>
                 </label>
                 <select
                   value={period}
@@ -465,11 +610,17 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
             type="button"
             onClick={handleSaveByStudent}
             disabled={selectedCatIds.size === 0}
-            className="w-full py-3 px-4 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:pointer-events-none text-white font-extrabold text-xs rounded-2xl shadow-lg shadow-blue-500/25 transition-all flex items-center justify-center gap-2"
+            className={`w-full py-3 px-4 disabled:opacity-40 disabled:pointer-events-none text-white font-extrabold text-xs rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2 ${
+              isBonusMode
+                ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/25'
+                : 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/25'
+            }`}
           >
-            <CheckSquare className="w-4 h-4" />
+            {isBonusMode ? <Award className="w-4 h-4" /> : <CheckSquare className="w-4 h-4" />}
             <span>
-              Lưu vi phạm ({selectedCatIds.size} lỗi đã chọn cho em {selectedStudent?.name})
+              {isBonusMode
+                ? `Lưu điểm cộng (${selectedCatIds.size} hạng mục đã chọn cho em ${selectedStudent?.name})`
+                : `Lưu vi phạm (${selectedCatIds.size} lỗi đã chọn cho em ${selectedStudent?.name})`}
             </span>
           </button>
         </div>
@@ -479,15 +630,15 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-bold text-slate-700">
-                1. Chọn lỗi vi phạm cần chấm:
+                {isBonusMode ? '1. Chọn hạng mục điểm cộng cần chấm:' : '1. Chọn lỗi vi phạm cần chấm:'}
               </label>
               <button
                 type="button"
-                onClick={onOpenCategoryModal}
+                onClick={isBonusMode ? onOpenBonusCategoryModal : onOpenCategoryModal}
                 className="text-[11px] font-bold text-amber-600 hover:text-amber-800 flex items-center gap-1"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Thêm lỗi mới</span>
+                <span>{isBonusMode ? 'Thêm điểm cộng mới' : 'Thêm lỗi mới'}</span>
               </button>
             </div>
             <select
@@ -495,9 +646,9 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
               onChange={(e) => setBatchCatId(e.target.value)}
               className="w-full px-3.5 py-2.5 text-sm font-bold bg-slate-50 border border-slate-300 rounded-2xl focus:bg-white focus:border-blue-500 focus:outline-none text-slate-800"
             >
-              {categories.map((c) => (
+              {activeCategories.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name} (-{c.pointsDeducted}đ) • {c.group}
+                  {c.name} ({'pointsAdded' in c ? `+${c.pointsAdded}đ` : `-${c.pointsDeducted}đ`}) • {c.group}
                 </option>
               ))}
             </select>
@@ -506,7 +657,7 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-bold text-slate-700">
-                2. Chọn các học sinh vi phạm:
+                {isBonusMode ? '2. Chọn các học sinh được cộng điểm:' : '2. Chọn các học sinh vi phạm:'}
               </label>
               <button
                 type="button"
@@ -568,7 +719,7 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Tiết vi phạm</label>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Tiết ghi nhận</label>
               <select
                 value={batchPeriod}
                 onChange={(e) => setBatchPeriod(e.target.value)}
@@ -599,11 +750,17 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
             type="button"
             onClick={handleSaveByCategory}
             disabled={selectedStudentIds.size === 0}
-            className="w-full py-3 px-4 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:pointer-events-none text-white font-extrabold text-xs rounded-2xl shadow-lg shadow-blue-500/25 transition-all flex items-center justify-center gap-2"
+            className={`w-full py-3 px-4 disabled:opacity-40 disabled:pointer-events-none text-white font-extrabold text-xs rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2 ${
+              isBonusMode
+                ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/25'
+                : 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/25'
+            }`}
           >
-            <CheckSquare className="w-4 h-4" />
+            {isBonusMode ? <Award className="w-4 h-4" /> : <CheckSquare className="w-4 h-4" />}
             <span>
-              Lưu vi phạm cho {selectedStudentIds.size} học sinh đã chọn
+              {isBonusMode
+                ? `Lưu điểm cộng cho ${selectedStudentIds.size} học sinh đã chọn`
+                : `Lưu vi phạm cho ${selectedStudentIds.size} học sinh đã chọn`}
             </span>
           </button>
         </div>
@@ -622,80 +779,175 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
         </div>
 
         {/* PROMINENT DAILY BULK SEND BUTTON */}
-        {dailyStudentsWithViolations.length > 0 && (
+        {dailyStudents.length > 0 && (
           <button
             type="button"
             onClick={handleOpenDailyBulkSend}
             className="w-full py-2.5 px-3 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-700 text-white rounded-2xl text-xs font-black shadow-md shadow-emerald-500/25 transition-all flex items-center justify-center gap-2"
           >
             <Send className="w-4 h-4 text-yellow-300" />
-            <span>Gửi vi phạm ngày này cho PH ({dailyStudentsWithViolations.length} em - Hàng loạt)</span>
+            <span>Gửi tin nề nếp ngày này cho PH ({dailyStudents.length} em - Hàng loạt)</span>
           </button>
         )}
 
-        {recordsForDate.length === 0 ? (
+        {recordsForDate.length === 0 && bonusRecordsForDate.length === 0 ? (
           <p className="text-xs text-slate-400 py-3 text-center">
-            Chưa có ghi nhận vi phạm nào trong ngày này.
+            Chưa có ghi nhận nào trong ngày này.
+          </p>
+        ) : (
+          <>
+            {recordsForDate.length === 0 ? (
+              <p className="text-xs text-slate-400 py-1 text-center">
+                Chưa có ghi nhận vi phạm nào trong ngày này.
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                {/* Grouped by student for clarity */}
+                {dailyStudentsWithViolations.map((item) => (
+                  <div
+                    key={item.student.id}
+                    className="p-3 bg-slate-50 border border-slate-200 rounded-2xl space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-slate-900 text-xs">{item.student.name}</span>
+                        <span className="text-[10px] text-slate-500">({item.student.group || 'Lớp'})</span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleSendSingleDaily({
+                            student: item.student,
+                            records: item.records,
+                            bonusRecords: dailyBonusMap.get(item.student.id) || [],
+                          })}
+                          className="flex items-center gap-1 px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-[10px] rounded-lg border border-emerald-200 transition-colors"
+                          title="Gửi riêng tin nề nếp ngày này cho phụ huynh"
+                        >
+                          <MessageCircle className="w-3 h-3 text-emerald-600" />
+                          <span>Gửi tin</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1 pl-1 border-l-2 border-slate-200">
+                      {item.records.map((r) => (
+                        <div key={r.id} className="flex items-center justify-between text-[11px] py-0.5">
+                          <div className="text-slate-700">
+                            <span>• {r.categoryName}</span>
+                            {(r.period || r.subject || r.note) && (
+                              <span className="text-[10px] text-slate-400 ml-1">
+                                ({r.period ? `${r.period} ` : ''}{r.subject ? `• Môn ${r.subject} ` : ''}{r.note ? `• ${r.note}` : ''})
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="font-bold text-rose-600 text-[10px]">-{r.pointsDeducted}đ</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (confirm(`Xóa ghi nhận lỗi "${r.categoryName}" của em ${r.studentName}?`)) {
+                                  onDeleteRecord(r.id);
+                                  onToast('Đã xóa ghi nhận vi phạm!', 'info');
+                                }
+                              }}
+                              className="text-slate-400 hover:text-rose-600 p-0.5"
+                              title="Xóa lỗi"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Daily Bonus History for Selected Date */}
+      <div className="bg-white p-4 rounded-3xl border border-emerald-200/80 shadow-xs space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+            <Award className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Điểm cộng ngày {formatDateVN(selectedDate)} ({bonusRecordsForDate.length} lượt)</span>
+          </h3>
+          <span className="text-[11px] font-semibold text-emerald-600">
+            +{bonusRecordsForDate.reduce((s, r) => s + r.pointsAdded, 0)}đ
+          </span>
+        </div>
+
+        {bonusRecordsForDate.length === 0 ? (
+          <p className="text-xs text-slate-400 py-3 text-center">
+            Chưa có ghi nhận điểm cộng nào trong ngày này.
           </p>
         ) : (
           <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-            {/* Grouped by student for clarity */}
-            {dailyStudentsWithViolations.map((item) => (
-              <div
-                key={item.student.id}
-                className="p-3 bg-slate-50 border border-slate-200 rounded-2xl space-y-1.5"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-900 text-xs">{item.student.name}</span>
-                    <span className="text-[10px] text-slate-500">({item.student.group || 'Lớp'})</span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
+            {Array.from(dailyBonusMap.entries()).map(([studentId, bRecords]) => {
+              const stu = students.find(s => s.id === studentId);
+              if (!stu) return null;
+              return (
+                <div
+                  key={studentId}
+                  className="p-3 bg-emerald-50/60 border border-emerald-100 rounded-2xl space-y-1.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-slate-900 text-xs">{stu.name}</span>
+                      <span className="text-[10px] text-slate-500">({stu.group || 'Lớp'})</span>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => handleSendSingleDaily(item)}
+                      onClick={() => handleSendSingleDaily({
+                        student: stu,
+                        records: dailyStudentMap.get(stu.id)?.records || [],
+                        bonusRecords: bRecords,
+                      })}
                       className="flex items-center gap-1 px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-[10px] rounded-lg border border-emerald-200 transition-colors"
-                      title="Gửi riêng lỗi ngày này cho phụ huynh"
+                      title="Gửi riêng tin nề nếp ngày này cho phụ huynh"
                     >
                       <MessageCircle className="w-3 h-3 text-emerald-600" />
                       <span>Gửi tin</span>
                     </button>
                   </div>
-                </div>
 
-                <div className="space-y-1 pl-1 border-l-2 border-slate-200">
-                  {item.records.map((r) => (
-                    <div key={r.id} className="flex items-center justify-between text-[11px] py-0.5">
-                      <div className="text-slate-700">
-                        <span>• {r.categoryName}</span>
-                        {(r.period || r.subject || r.note) && (
-                          <span className="text-[10px] text-slate-400 ml-1">
-                            ({r.period ? `${r.period} ` : ''}{r.subject ? `• Môn ${r.subject} ` : ''}{r.note ? `• ${r.note}` : ''})
-                          </span>
-                        )}
+                  <div className="space-y-1 pl-1 border-l-2 border-emerald-200">
+                    {bRecords.map((r) => (
+                      <div key={r.id} className="flex items-center justify-between text-[11px] py-0.5">
+                        <div className="text-slate-700">
+                          <span>• {r.categoryName}</span>
+                          {(r.period || r.subject || r.note) && (
+                            <span className="text-[10px] text-slate-400 ml-1">
+                              ({r.period ? `${r.period} ` : ''}{r.subject ? `• Môn ${r.subject} ` : ''}{r.note ? `• ${r.note}` : ''})
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-bold text-emerald-600 text-[10px]">+{r.pointsAdded}đ</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (confirm(`Xóa ghi nhận điểm cộng "${r.categoryName}" của em ${r.studentName}?`)) {
+                                onDeleteBonusRecord(r.id);
+                                onToast('Đã xóa ghi nhận điểm cộng!', 'info');
+                              }
+                            }}
+                            className="text-slate-400 hover:text-rose-600 p-0.5"
+                            title="Xóa điểm cộng"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-bold text-rose-600 text-[10px]">-{r.pointsDeducted}đ</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (confirm(`Xóa ghi nhận lỗi "${r.categoryName}" của em ${r.studentName}?`)) {
-                              onDeleteRecord(r.id);
-                              onToast('Đã xóa ghi nhận vi phạm!', 'info');
-                            }
-                          }}
-                          className="text-slate-400 hover:text-rose-600 p-0.5"
-                          title="Xóa lỗi"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

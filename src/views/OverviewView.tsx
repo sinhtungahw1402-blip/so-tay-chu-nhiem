@@ -1,12 +1,13 @@
 import React from 'react';
-import { Student, ViolationRecord, ClassInfo, ViolationCategory } from '../types';
+import { Student, ViolationRecord, BonusRecord, ClassInfo, ViolationCategory } from '../types';
 import { getTodayDateString, getCurrentWeekRange, formatDateVN, getDayOfWeekVN } from '../utils/date';
 import { TabType } from '../components/BottomNav';
-import { Users, AlertTriangle, CheckCircle, PlusCircle, ArrowRight, TrendingUp, Calendar, Zap } from 'lucide-react';
+import { Users, AlertTriangle, CheckCircle, PlusCircle, ArrowRight, TrendingUp, Calendar, Zap, Award } from 'lucide-react';
 
 interface OverviewViewProps {
   students: Student[];
   records: ViolationRecord[];
+  bonusRecords: BonusRecord[];
   categories: ViolationCategory[];
   classInfo: ClassInfo;
   onChangeTab: (tab: TabType) => void;
@@ -16,6 +17,7 @@ interface OverviewViewProps {
 export const OverviewView: React.FC<OverviewViewProps> = ({
   students,
   records,
+  bonusRecords,
   classInfo,
   onChangeTab,
 }) => {
@@ -24,14 +26,23 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   // Today's records
   const todayRecords = records.filter(r => r.date === today);
+  const todayBonusRecords = bonusRecords.filter(r => r.date === today);
+  const todayBonusPoints = todayBonusRecords.reduce((s, r) => s + r.pointsAdded, 0);
   const weekRecords = records.filter(r => r.date >= currentWeek.start && r.date <= currentWeek.end);
+  const weekBonusRecords = bonusRecords.filter(r => r.date >= currentWeek.start && r.date <= currentWeek.end);
+  const weekBonusPoints = weekBonusRecords.reduce((s, r) => s + r.pointsAdded, 0);
 
   // Set of students who violated this week
   const weekViolatedStudentIds = new Set(weekRecords.map(r => r.studentId));
   const goodStudentsCount = students.length - weekViolatedStudentIds.size;
 
-  // Recent 5 violations
-  const recentRecords = [...records].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5);
+  // Recent 5 records (vi phạm + điểm cộng, mới nhất trước)
+  type RecentItem = { kind: 'violation' | 'bonus'; id: string; studentName: string; categoryName: string; points: number; date: string; note: string | undefined; createdAt: string };
+  const recentRecords: RecentItem[] = [...records]
+    .map((r): RecentItem => ({ kind: 'violation', id: r.id, studentName: r.studentName, categoryName: r.categoryName, points: -r.pointsDeducted, date: r.date, note: r.note, createdAt: r.createdAt }))
+    .concat(bonusRecords.map((r): RecentItem => ({ kind: 'bonus', id: r.id, studentName: r.studentName, categoryName: r.categoryName, points: r.pointsAdded, date: r.date, note: r.note, createdAt: r.createdAt })))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 5);
 
   return (
     <div className="p-4 space-y-4 pb-24 max-w-md mx-auto">
@@ -125,6 +136,38 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             <span className="text-xs text-slate-500">lượt</span>
           </div>
         </div>
+
+        <div
+          onClick={() => onChangeTab('checkin')}
+          className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs cursor-pointer hover:border-emerald-400 transition-all"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-500">Điểm cộng hôm nay</span>
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <Award className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-2 flex items-baseline gap-1">
+            <span className="text-2xl font-black text-emerald-600">+{todayBonusPoints}</span>
+            <span className="text-xs text-slate-500">đ • {todayBonusRecords.length} lượt</span>
+          </div>
+        </div>
+
+        <div
+          onClick={() => onChangeTab('reports')}
+          className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs cursor-pointer hover:border-emerald-400 transition-all"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-500">Điểm cộng tuần này</span>
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <Award className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-2 flex items-baseline gap-1">
+            <span className="text-2xl font-black text-emerald-600">+{weekBonusPoints}</span>
+            <span className="text-xs text-slate-500">đ • {weekBonusRecords.length} lượt</span>
+          </div>
+        </div>
       </div>
 
       {/* Quick Action Buttons */}
@@ -159,12 +202,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         </div>
       </div>
 
-      {/* Recent Violation Records */}
+      {/* Recent Records (violations + bonus points) */}
       <div className="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-xs space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
             <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
-            <span>Vi phạm ghi nhận gần đây</span>
+            <span>Ghi nhận gần đây</span>
           </h3>
           <button
             onClick={() => onChangeTab('reports')}
@@ -177,7 +220,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         {recentRecords.length === 0 ? (
           <div className="p-6 text-center text-slate-400">
             <CheckCircle className="w-10 h-10 text-emerald-400 mx-auto mb-2" />
-            <p className="text-xs font-medium text-slate-600">Lớp chưa có ghi nhận vi phạm nào!</p>
+            <p className="text-xs font-medium text-slate-600">Lớp chưa có ghi nhận nào!</p>
             <p className="text-[11px] text-slate-400 mt-0.5">Bấm &quot;Chấm lỗi&quot; để ghi nhận khi cần</p>
           </div>
         ) : (
@@ -196,9 +239,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   </p>
                 </div>
                 <div className="text-right">
-                  <span className="text-xs font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-lg">
-                    -{r.pointsDeducted}đ
-                  </span>
+                  {r.kind === 'bonus' ? (
+                    <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-lg">
+                      +{r.points}đ
+                    </span>
+                  ) : (
+                    <span className="text-xs font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-lg">
+                      {r.points}đ
+                    </span>
+                  )}
                 </div>
               </div>
             ))}

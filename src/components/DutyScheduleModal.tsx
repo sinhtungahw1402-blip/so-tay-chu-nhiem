@@ -185,6 +185,17 @@ export const DutyScheduleModal: React.FC<DutyScheduleModalProps> = ({
               >
                 Điểm trừ nhiều nhất
               </button>
+              <button
+                type="button"
+                onClick={() => setSortBy('score')}
+                className={`px-2.5 py-1 rounded-lg font-bold border transition-all ${
+                  sortBy === 'score'
+                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                    : 'bg-white text-slate-700 border-slate-300'
+                }`}
+              >
+                Điểm nề nếp thấp nhất
+              </button>
             </div>
           </div>
 

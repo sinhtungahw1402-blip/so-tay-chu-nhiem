@@ -4,6 +4,8 @@ import {
   Student,
   ViolationCategory,
   ViolationRecord,
+  BonusCategory,
+  BonusRecord,
   StudentViolationSummary,
   GatewayConfig,
   FailedDispatchRecord
@@ -17,6 +19,10 @@ import {
   saveCategories,
   getStoredRecords,
   saveRecords,
+  getStoredBonusCategories,
+  saveBonusCategories,
+  getStoredBonusRecords,
+  saveBonusRecords,
   getStoredGatewayConfig,
   saveGatewayConfig,
   getStoredFailedDispatches,
@@ -32,6 +38,7 @@ import { Toast, ToastMessage } from './components/Toast';
 import { StudentModal } from './components/StudentModal';
 import { ExcelImportModal } from './components/ExcelImportModal';
 import { ViolationCategoryModal } from './components/ViolationCategoryModal';
+import { BonusCategoryModal } from './components/BonusCategoryModal';
 import { SendZaloModal } from './components/SendZaloModal';
 import { BulkSendModal, BulkSendTarget } from './components/BulkSendModal';
 import { CloudSyncModal } from './components/CloudSyncModal';
@@ -48,6 +55,8 @@ export const App: React.FC = () => {
   const [students, setStudents] = useState<Student[]>(getStoredStudents);
   const [categories, setCategories] = useState<ViolationCategory[]>(getStoredCategories);
   const [records, setRecords] = useState<ViolationRecord[]>(getStoredRecords);
+  const [bonusCategories, setBonusCategories] = useState<BonusCategory[]>(getStoredBonusCategories);
+  const [bonusRecords, setBonusRecords] = useState<BonusRecord[]>(getStoredBonusRecords);
   const [gatewayConfig, setGatewayConfig] = useState<GatewayConfig>(getStoredGatewayConfig);
   const [failedDispatches, setFailedDispatches] = useState<FailedDispatchRecord[]>(getStoredFailedDispatches);
 
@@ -65,6 +74,9 @@ export const App: React.FC = () => {
 
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<ViolationCategory | null>(null);
+
+  const [isBonusCategoryModalOpen, setIsBonusCategoryModalOpen] = useState(false);
+  const [editingBonusCategory, setEditingBonusCategory] = useState<BonusCategory | null>(null);
 
   const [isSendZaloOpen, setIsSendZaloOpen] = useState(false);
   const [selectedSummaryForZalo, setSelectedSummaryForZalo] = useState<StudentViolationSummary | null>(null);
@@ -162,6 +174,31 @@ export const App: React.FC = () => {
     });
   };
 
+  // Bonus Category Actions
+  const handleSaveBonusCategory = (savedCategory: BonusCategory) => {
+    setBonusCategories(prev => {
+      let updated: BonusCategory[];
+      const exists = prev.some(c => c.id === savedCategory.id);
+      if (exists) {
+        updated = prev.map(c => c.id === savedCategory.id ? savedCategory : c);
+        addToast(`Đã cập nhật hạng mục điểm cộng "${savedCategory.name}"!`, 'success');
+      } else {
+        updated = [...prev, savedCategory];
+        addToast(`Đã thêm hạng mục điểm cộng mới "${savedCategory.name}" (+${savedCategory.pointsAdded}đ)!`, 'success');
+      }
+      saveBonusCategories(updated);
+      return updated;
+    });
+  };
+
+  const handleDeleteBonusCategory = (id: string) => {
+    setBonusCategories(prev => {
+      const updated = prev.filter(c => c.id !== id);
+      saveBonusCategories(updated);
+      return updated;
+    });
+  };
+
   // Violation Records Actions
   const handleSaveRecords = (newRecords: ViolationRecord[]) => {
     setRecords(prev => {
@@ -175,6 +212,23 @@ export const App: React.FC = () => {
     setRecords(prev => {
       const updated = prev.filter(r => r.id !== id);
       saveRecords(updated);
+      return updated;
+    });
+  };
+
+  // Bonus Records Actions
+  const handleSaveBonusRecords = (newRecords: BonusRecord[]) => {
+    setBonusRecords(prev => {
+      const updated = [...prev, ...newRecords];
+      saveBonusRecords(updated);
+      return updated;
+    });
+  };
+
+  const handleDeleteBonusRecord = (id: string) => {
+    setBonusRecords(prev => {
+      const updated = prev.filter(r => r.id !== id);
+      saveBonusRecords(updated);
       return updated;
     });
   };
@@ -208,6 +262,8 @@ export const App: React.FC = () => {
     setStudents(getStoredStudents());
     setCategories(getStoredCategories());
     setRecords(getStoredRecords());
+    setBonusCategories(getStoredBonusCategories());
+    setBonusRecords(getStoredBonusRecords());
     setGatewayConfig(getStoredGatewayConfig());
     setFailedDispatches(getStoredFailedDispatches());
   };
@@ -240,6 +296,7 @@ export const App: React.FC = () => {
   // Calculate today's violations count for badge on BottomNav
   const todayStr = getTodayDateString();
   const todayViolationCount = records.filter(r => r.date === todayStr).length;
+  const todayBonusCount = bonusRecords.filter(r => r.date === todayStr).length;
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col antialiased selection:bg-blue-200">
@@ -256,6 +313,7 @@ export const App: React.FC = () => {
           <OverviewView
             students={students}
             records={records}
+            bonusRecords={bonusRecords}
             categories={categories}
             classInfo={classInfo}
             onChangeTab={setActiveTab}
@@ -267,12 +325,20 @@ export const App: React.FC = () => {
             students={students}
             categories={categories}
             records={records}
+            bonusCategories={bonusCategories}
+            bonusRecords={bonusRecords}
             classInfo={classInfo}
             onSaveRecords={handleSaveRecords}
             onDeleteRecord={handleDeleteRecord}
+            onSaveBonusRecords={handleSaveBonusRecords}
+            onDeleteBonusRecord={handleDeleteBonusRecord}
             onOpenCategoryModal={() => {
               setEditingCategory(null);
               setIsCategoryModalOpen(true);
+            }}
+            onOpenBonusCategoryModal={() => {
+              setEditingBonusCategory(null);
+              setIsBonusCategoryModalOpen(true);
             }}
             onOpenBulkSend={handleOpenBulkSend}
             onToast={addToast}
@@ -282,6 +348,8 @@ export const App: React.FC = () => {
         {activeTab === 'students' && (
           <StudentsView
             students={students}
+            records={records}
+            bonusRecords={bonusRecords}
             classInfo={classInfo}
             onOpenAddModal={() => {
               setEditingStudent(null);
@@ -301,6 +369,7 @@ export const App: React.FC = () => {
           <ReportsView
             students={students}
             records={records}
+            bonusRecords={bonusRecords}
             classInfo={classInfo}
             onOpenSendZalo={handleOpenSendZalo}
             onOpenBulkSend={handleOpenBulkSend}
@@ -312,6 +381,7 @@ export const App: React.FC = () => {
           <SettingsView
             classInfo={classInfo}
             categories={categories}
+            bonusCategories={bonusCategories}
             gatewayConfig={gatewayConfig}
             failedDispatches={failedDispatches}
             onSaveClassInfo={handleSaveClassInfo}
@@ -326,6 +396,15 @@ export const App: React.FC = () => {
               setIsCategoryModalOpen(true);
             }}
             onDeleteCategory={handleDeleteCategory}
+            onOpenAddBonusCategory={() => {
+              setEditingBonusCategory(null);
+              setIsBonusCategoryModalOpen(true);
+            }}
+            onOpenEditBonusCategory={(cat) => {
+              setEditingBonusCategory(cat);
+              setIsBonusCategoryModalOpen(true);
+            }}
+            onDeleteBonusCategory={handleDeleteBonusCategory}
             onReloadAllData={handleReloadAllData}
             onOpenCloudSync={() => setIsCloudSyncOpen(true)}
             onToast={addToast}
@@ -338,6 +417,7 @@ export const App: React.FC = () => {
         activeTab={activeTab}
         onChangeTab={setActiveTab}
         todayViolationCount={todayViolationCount}
+        todayBonusCount={todayBonusCount}
       />
 
       {/* Modals & Dialogs */}
@@ -361,6 +441,14 @@ export const App: React.FC = () => {
         onSave={handleSaveCategory}
         onDelete={handleDeleteCategory}
         editingCategory={editingCategory}
+      />
+
+      <BonusCategoryModal
+        isOpen={isBonusCategoryModalOpen}
+        onClose={() => setIsBonusCategoryModalOpen(false)}
+        onSave={handleSaveBonusCategory}
+        onDelete={handleDeleteBonusCategory}
+        editingCategory={editingBonusCategory}
       />
 
       <SendZaloModal
@@ -395,6 +483,10 @@ export const App: React.FC = () => {
           setStudents(data.students);
           setCategories(data.violationCategories);
           setRecords(data.violationRecords);
+          // File sao lưu cũ không có trường điểm cộng: giữ nguyên dữ liệu
+          // điểm cộng hiện tại, không xóa về 0.
+          if (data.bonusCategories) setBonusCategories(data.bonusCategories);
+          if (data.bonusRecords) setBonusRecords(data.bonusRecords);
           if (data.gatewayConfig) setGatewayConfig(data.gatewayConfig);
           if (data.failedDispatches) setFailedDispatches(data.failedDispatches);
         }}

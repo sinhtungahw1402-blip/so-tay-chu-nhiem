@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Student, ClassInfo } from '../types';
+import { Student, ClassInfo, ViolationRecord, BonusRecord } from '../types';
 import { getZaloChatUrl } from '../utils/zalo';
+import { buildStudentSummary, formatScoreFormula } from '../utils/scoring';
 import { downloadSampleExcel, exportStudentsToExcel } from '../utils/excel';
 import {
   Users,
@@ -18,6 +19,8 @@ import {
 
 interface StudentsViewProps {
   students: Student[];
+  records: ViolationRecord[];
+  bonusRecords: BonusRecord[];
   classInfo: ClassInfo;
   onOpenAddModal: () => void;
   onOpenEditModal: (student: Student) => void;
@@ -28,6 +31,8 @@ interface StudentsViewProps {
 
 export const StudentsView: React.FC<StudentsViewProps> = ({
   students,
+  records,
+  bonusRecords,
   classInfo,
   onOpenAddModal,
   onOpenEditModal,
@@ -161,6 +166,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         ) : (
           filteredStudents.map((s) => {
             const zaloUrl = getZaloChatUrl(s.parentPhone);
+            // Điểm nề nếp toàn thời gian: 100 + điểm cộng − điểm trừ, giới hạn [0, 100]
+            const summary = buildStudentSummary(
+              s,
+              records.filter(r => r.studentId === s.id),
+              bonusRecords.filter(r => r.studentId === s.id),
+              classInfo
+            );
             return (
               <div
                 key={s.id}
@@ -186,6 +198,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       </div>
                       <p className="text-[10px] text-slate-500 mt-0.5">
                         {s.group || 'Tổ 1'} {s.dob ? `• Sinh: ${s.dob}` : ''} {s.notes ? `• ${s.notes}` : ''}
+                      </p>
+                      <p className="text-[10px] text-slate-500 mt-0.5">
+                        Điểm nề nếp: <strong className="text-slate-800">{summary.currentScore}đ</strong>
+                        <span className="text-slate-400"> ({formatScoreFormula(classInfo.initialScore, summary.totalPointsAdded, summary.totalPointsDeducted, summary.currentScore)})</span>
+                        <span className="text-emerald-600 font-bold ml-1">+{summary.totalPointsAdded}đ</span>
+                        <span className="text-rose-600 font-bold ml-1">−{summary.totalPointsDeducted}đ</span>
+                        <span className="text-slate-500 ml-1">• {summary.rank}</span>
                       </p>
                     </div>
                   </div>

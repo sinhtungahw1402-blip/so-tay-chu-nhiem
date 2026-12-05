@@ -31,6 +31,31 @@ export interface ViolationCategory {
   isCustom?: boolean;
 }
 
+export type BonusGroup = 'Học tập' | 'Phong trào - Rèn luyện' | 'Kỷ luật - Tác phong' | 'Khác';
+
+export interface BonusCategory {
+  id: string;
+  name: string;
+  group: BonusGroup;
+  pointsAdded: number; // 1–5 điểm cộng
+  isCustom?: boolean;
+}
+
+export interface BonusRecord {
+  id: string;
+  studentId: string;
+  studentName: string;
+  categoryId: string;
+  categoryName: string;
+  group: BonusGroup;
+  pointsAdded: number;
+  date: string; // YYYY-MM-DD
+  period?: string; // Tiết 1, 2, 3...
+  subject?: string; // Toán, Văn, Lý...
+  note?: string; // Chi tiết điểm cộng
+  createdAt: string;
+}
+
 export interface ViolationRecord {
   id: string;
   studentId: string;
@@ -60,6 +85,10 @@ export interface StudentViolationSummary {
   records: ViolationRecord[];
   totalViolations: number;
   totalPointsDeducted: number;
+  // Điểm cộng (tổng hợp chung với điểm trừ, xem src/utils/scoring.ts)
+  bonusRecords: BonusRecord[];
+  totalBonusRecords: number;
+  totalPointsAdded: number;
   currentScore: number;
   rank: 'Tốt' | 'Khá' | 'Đạt' | 'Cần rèn luyện';
 }
@@ -84,6 +113,7 @@ export interface GatewayConfig {
 export interface BulkSendItem {
   student: Student;
   records: ViolationRecord[];
+  bonusRecords?: BonusRecord[];
   message: string;
   status: 'idle' | 'sending' | 'success' | 'failed';
   errorReason?: string;
@@ -97,6 +127,8 @@ export interface AppBackupData {
   students: Student[];
   violationCategories: ViolationCategory[];
   violationRecords: ViolationRecord[];
+  bonusCategories?: BonusCategory[];
+  bonusRecords?: BonusRecord[];
   failedDispatches?: FailedDispatchRecord[];
   gatewayConfig?: GatewayConfig;
 }

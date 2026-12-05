@@ -1,5 +1,6 @@
-import { StudentViolationSummary, ClassInfo, ViolationRecord, GatewayConfig } from '../types';
+import { StudentViolationSummary, ClassInfo, ViolationRecord, BonusRecord, GatewayConfig } from '../types';
 import { formatDateVN, getDayOfWeekVN } from './date';
+import { formatScoreFormula } from './scoring';
 
 export function cleanPhoneNumber(phone: string): string {
   if (!phone) return '';
@@ -70,22 +71,39 @@ export function validateVietnamesePhone(rawPhone: string): PhoneValidationResult
 
 /**
  * Mẫu tin nhắn ngắn gọn gửi hằng ngày
- * Gồm: Tên học sinh, Ngày vi phạm, Nội dung vi phạm (KHÔNG có họ tên phụ huynh)
+ * Gồm: Tên học sinh, Ngày ghi nhận, Nội dung vi phạm (nếu có), Điểm cộng trong
+ * ngày (nếu có, hoặc "Điểm cộng: 0 (không có)"), KHÔNG có họ tên phụ huynh.
+ * Thứ tự cố định: điểm cộng trước, điểm trừ sau.
  */
 export function generateCompactDailyMessage(
   studentName: string,
   className: string,
   date: string,
-  records: ViolationRecord[]
+  records: ViolationRecord[],
+  bonusRecords: BonusRecord[] = []
 ): string {
   const dateFormatted = formatDateVN(date);
   const dayOfWeek = getDayOfWeekVN(date);
+  const totalPointsAdded = bonusRecords.reduce((sum, r) => sum + r.pointsAdded, 0);
+
+  const bonusSection =
+    bonusRecords.length > 0
+      ? `Điểm cộng:\n${bonusRecords
+          .map((r) => {
+            const periodStr = r.period ? ` [${r.period}]` : '';
+            const subjectStr = r.subject ? ` (Môn ${r.subject})` : '';
+            const noteStr = r.note ? ` - ${r.note}` : '';
+            return `• ${r.categoryName}${periodStr}${subjectStr} (+${r.pointsAdded}đ)${noteStr}`;
+          })
+          .join('\n')}\nTổng điểm cộng: +${totalPointsAdded}đ`
+      : 'Điểm cộng: 0 (không có)';
 
   if (!records || records.length === 0) {
     return `[Lớp ${className}] Thông báo nề nếp
 Học sinh: ${studentName}
 Ngày: ${dayOfWeek} (${dateFormatted})
-Kết quả: Em chấp hành rất tốt nội quy, không có vi phạm.`;
+Kết quả: Em chấp hành rất tốt nội quy, không có vi phạm.
+${bonusSection}`;
   }
 
   const lines = records.map((r) => {
@@ -100,6 +118,7 @@ Học sinh: ${studentName}
 Ngày: ${dayOfWeek} (${dateFormatted})
 Nội dung vi phạm:
 ${lines}
+${bonusSection}
 Kính báo gia đình phối hợp đôn đốc, nhắc nhở em.`;
 }
 
@@ -125,7 +144,10 @@ export function groupRecordsByDate(records: ViolationRecord[]): { date: string; 
 
 /**
  * Mẫu tin nhắn ngắn gọn tổng hợp định kỳ (Tuần, Tháng, Học kỳ)
- * Gồm: Tên học sinh, Ngày/Kỳ vi phạm, Chi tiết vi phạm chia rõ ràng theo từng ngày (KHÔNG có họ tên phụ huynh)
+ * Gồm: Tên học sinh, Ngày/Kỳ ghi nhận, Điểm cộng (từng mục + tổng, hoặc
+ * "Điểm cộng: 0 (không có)" khi không có), Điểm trừ chi tiết theo từng ngày,
+ * Điểm nề nếp kèm công thức (KHÔNG có họ tên phụ huynh).
+ * Thứ tự cố định: điểm cộng trước, điểm trừ sau, tổng điểm cuối cùng.
  */
 export function generateCompactPeriodMessage(
   studentName: string,
@@ -134,13 +156,31 @@ export function generateCompactPeriodMessage(
   records: ViolationRecord[],
   totalViolations: number,
   currentScore: number,
-  rank: string
+  rank: string,
+  bonusRecords: BonusRecord[] = [],
+  totalPointsAdded: number = 0,
+  initialScore: number = 100
 ): string {
+  const totalPointsDeducted = records.reduce((sum, r) => sum + r.pointsDeducted, 0);
+  const formula = formatScoreFormula(initialScore, totalPointsAdded, totalPointsDeducted, currentScore);
+
+  const bonusSection =
+    bonusRecords.length > 0
+      ? `Điểm cộng (+${totalPointsAdded}đ, ${bonusRecords.length} lượt):\n${bonusRecords
+          .map((r) => {
+            const dateStr = formatDateVN(r.date);
+            const noteStr = r.note ? ` - ${r.note}` : '';
+            return `• ${dateStr}: ${r.categoryName} (+${r.pointsAdded}đ)${noteStr}`;
+          })
+          .join('\n')}`
+      : 'Điểm cộng: 0 (không có)';
+
   if (totalViolations === 0 || records.length === 0) {
     return `[Lớp ${className}] Báo cáo nề nếp ${timePeriodLabel}
 Học sinh: ${studentName}
 Kết quả: Em thực hiện rất tốt nội quy, không vi phạm.
-Điểm nề nếp: ${currentScore}/100 (Xếp loại: Xuất sắc)`;
+${bonusSection}
+Điểm nề nếp: ${formula}/100 (Xếp loại: ${rank})`;
   }
 
   const grouped = groupRecordsByDate(records);
@@ -157,16 +197,18 @@ Kết quả: Em thực hiện rất tốt nội quy, không vi phạm.
 
   return `[Lớp ${className}] Báo cáo nề nếp ${timePeriodLabel}
 Học sinh: ${studentName}
-Tổng số vi phạm: ${totalViolations} lần | Còn ${currentScore}đ (Xếp loại: ${rank})
+Tổng số vi phạm: ${totalViolations} lần | Điểm cộng: +${totalPointsAdded}đ (${bonusRecords.length} lượt)
+${bonusSection}
 Chi tiết vi phạm theo từng ngày:
 ${daySections}
+Điểm nề nếp: ${formula}/100 (Xếp loại: ${rank})
 Kính báo gia đình phối hợp đôn đốc, nhắc nhở em.`;
 }
 
 export function generateClassDailySummaryMessage(
   className: string,
   date: string,
-  targets: { student: { name: string }; records: ViolationRecord[] }[]
+  targets: { student: { name: string }; records: ViolationRecord[]; bonusRecords?: BonusRecord[] }[]
 ): string {
   const dateFormatted = formatDateVN(date);
   const dayOfWeek = getDayOfWeekVN(date);
@@ -180,7 +222,14 @@ export function generateClassDailySummaryMessage(
         return `${r.categoryName}${periodStr}${subjectStr} (-${r.pointsDeducted}đ)${noteStr}`;
       })
       .join('; ');
-    return `${idx + 1}. ${t.student.name}: ${violationSummary}`;
+    const bonusAdded = (t.bonusRecords || []).reduce((sum, r) => sum + r.pointsAdded, 0);
+    const bonusPart =
+      bonusAdded > 0
+        ? ` | Điểm cộng: +${bonusAdded}đ (${(t.bonusRecords || [])
+            .map(r => r.categoryName)
+            .join(', ')})`
+        : '';
+    return `${idx + 1}. ${t.student.name}: ${violationSummary}${bonusPart}`;
   }).join('\n');
 
   return `[Lớp ${className}] THÔNG BÁO VI PHẠM NỀ NẾP NGÀY ${dateFormatted} (${dayOfWeek})
@@ -195,10 +244,11 @@ Trân trọng cảm ơn!`;
 export function generateClassPeriodSummaryMessage(
   className: string,
   timePeriodLabel: string,
-  targets: { student: { name: string }; records: ViolationRecord[] }[]
+  targets: { student: { name: string }; records: ViolationRecord[]; bonusRecords?: BonusRecord[] }[]
 ): string {
   const studentLines = targets.map((t, idx) => {
     const totalDeducted = t.records.reduce((sum, r) => sum + r.pointsDeducted, 0);
+    const totalAdded = (t.bonusRecords || []).reduce((sum, r) => sum + r.pointsAdded, 0);
     const grouped = groupRecordsByDate(t.records);
 
     const dayLines = grouped.map(g => {
@@ -212,7 +262,13 @@ export function generateClassPeriodSummaryMessage(
       return `   • ${g.dayOfWeek} (${dateFormatted}): ${violationDetails}`;
     }).join('\n');
 
-    return `${idx + 1}. ${t.student.name} (${t.records.length} lỗi, -${totalDeducted}đ):\n${dayLines}`;
+    const bonusLines = (t.bonusRecords || []).length > 0
+      ? `\n   Điểm cộng (+${totalAdded}đ): ${(t.bonusRecords || [])
+          .map(r => `${r.categoryName} (+${r.pointsAdded}đ)`)
+          .join('; ')}`
+      : `\n   Điểm cộng: 0 (không có)`;
+
+    return `${idx + 1}. ${t.student.name} (${t.records.length} lỗi, -${totalDeducted}đ, +${totalAdded}đ cộng):\n${dayLines}${bonusLines}`;
   }).join('\n');
 
   return `[Lớp ${className}] BÁO CÁO VI PHẠM NỀ NẾP ${timePeriodLabel.toUpperCase()}
@@ -239,7 +295,10 @@ export function generateZaloMessage(
     summary.records,
     summary.totalViolations,
     summary.currentScore,
-    summary.rank
+    summary.rank,
+    summary.bonusRecords || [],
+    summary.totalPointsAdded || 0,
+    classInfo.initialScore
   );
 }
 

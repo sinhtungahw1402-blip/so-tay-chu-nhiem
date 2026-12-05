@@ -1,11 +1,12 @@
 import React, { useState, useRef } from 'react';
-import { ClassInfo, ViolationCategory, AppBackupData, GatewayConfig, FailedDispatchRecord } from '../types';
+import { ClassInfo, ViolationCategory, BonusCategory, AppBackupData, GatewayConfig, FailedDispatchRecord } from '../types';
 import { createBackupPayload, restoreBackupPayload, clearAllData } from '../utils/storage';
 import { copyToClipboard } from '../utils/zalo';
 import { formatDateVN } from '../utils/date';
 import {
   School,
   AlertOctagon,
+  Award,
   Download,
   Upload,
   Smartphone,
@@ -28,6 +29,7 @@ import {
 interface SettingsViewProps {
   classInfo: ClassInfo;
   categories: ViolationCategory[];
+  bonusCategories: BonusCategory[];
   gatewayConfig: GatewayConfig;
   failedDispatches: FailedDispatchRecord[];
   onSaveClassInfo: (info: ClassInfo) => void;
@@ -36,6 +38,9 @@ interface SettingsViewProps {
   onOpenAddCategory: () => void;
   onOpenEditCategory: (category: ViolationCategory) => void;
   onDeleteCategory: (id: string) => void;
+  onOpenAddBonusCategory: () => void;
+  onOpenEditBonusCategory: (category: BonusCategory) => void;
+  onDeleteBonusCategory: (id: string) => void;
   onReloadAllData: () => void;
   onOpenCloudSync?: () => void;
   onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
@@ -44,6 +49,7 @@ interface SettingsViewProps {
 export const SettingsView: React.FC<SettingsViewProps> = ({
   classInfo,
   categories,
+  bonusCategories,
   gatewayConfig,
   failedDispatches,
   onSaveClassInfo,
@@ -52,6 +58,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenAddCategory,
   onOpenEditCategory,
   onDeleteCategory,
+  onOpenAddBonusCategory,
+  onOpenEditBonusCategory,
+  onDeleteBonusCategory,
   onReloadAllData,
   onOpenCloudSync,
   onToast,
@@ -492,7 +501,69 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </div>
 
-      {/* 5. ĐỒNG BỘ ĐÁM MÂY (MÃ PIN 6 SỐ) */}
+      {/* 5. QUẢN LÝ DANH MỤC ĐIỂM CỘNG (THÊM/SỬA/XÓA BỞI GVCN) */}
+      <div className="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-xs space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <Award className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-slate-800">Danh mục điểm cộng</h2>
+              <p className="text-[11px] text-slate-500">GVCN tự quy định & tùy chỉnh số điểm cộng (1–5đ)</p>
+            </div>
+          </div>
+
+          <button
+            onClick={onOpenAddBonusCategory}
+            className="flex items-center gap-1 px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs rounded-xl shadow-xs transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Thêm điểm cộng</span>
+          </button>
+        </div>
+
+        <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1 pt-1 border-t border-slate-100">
+          {bonusCategories.map((c) => (
+            <div
+              key={c.id}
+              className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/50 flex items-center justify-between text-xs hover:bg-slate-100 transition-colors"
+            >
+              <div>
+                <p className="font-bold text-slate-800">{c.name}</p>
+                <p className="text-[10px] text-slate-500">{c.group}</p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-black text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-100">
+                  +{c.pointsAdded}đ
+                </span>
+                <button
+                  onClick={() => onOpenEditBonusCategory(c)}
+                  className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                  title="Chỉnh sửa"
+                >
+                  <Edit2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => {
+                    if (confirm(`Xóa hạng mục điểm cộng "${c.name}" khỏi danh mục?`)) {
+                      onDeleteBonusCategory(c.id);
+                      onToast('Đã xóa hạng mục điểm cộng khỏi danh mục!', 'info');
+                    }
+                  }}
+                  className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                  title="Xóa hạng mục"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 6. ĐỒNG BỘ ĐÁM MÂY (MÃ PIN 6 SỐ) */}
       <div className="bg-gradient-to-br from-indigo-50 via-purple-50 to-blue-50 p-4 rounded-3xl border-2 border-indigo-200 shadow-xs space-y-3">
         <div className="flex items-center gap-2.5">
           <div className="w-10 h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/20">
@@ -519,7 +590,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </button>
       </div>
 
-      {/* 6. SAO LƯU & PHỤC HỒI DỮ LIỆU ĐỔI ĐIỆN THOẠI (FILE .JSON) */}
+      {/* 7. SAO LƯU & PHỤC HỒI DỮ LIỆU ĐỔI ĐIỆN THOẠI (FILE .JSON) */}
       <div className="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-xs space-y-3">
         <div className="flex items-center gap-2">
           <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
