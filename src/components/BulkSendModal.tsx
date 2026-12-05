@@ -63,7 +63,7 @@ interface BulkSendModalProps {
   onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
-type ItemStatus = 'idle' | 'sending' | 'success' | 'failed';
+type ItemStatus = 'idle' | 'sending' | 'success' | 'failed' | 'opened';
 
 export const BulkSendModal: React.FC<BulkSendModalProps> = ({
   isOpen,
@@ -133,7 +133,11 @@ export const BulkSendModal: React.FC<BulkSendModalProps> = ({
   const totalCount = targets.length;
   const successTargets = targets.filter(t => statusMap[t.student.id]?.status === 'success');
   const failedTargets = targets.filter(t => statusMap[t.student.id]?.status === 'failed');
-  const remainingTargets = targets.filter(t => statusMap[t.student.id]?.status === 'idle');
+  const openedTargets = targets.filter(t => statusMap[t.student.id]?.status === 'opened');
+  const remainingTargets = targets.filter(t => {
+    const st = statusMap[t.student.id]?.status || 'idle';
+    return st === 'idle' || st === 'opened';
+  });
 
   // Handler: Copy & Open Zalo Group
   const handleSendToZaloGroup = async () => {
@@ -217,21 +221,36 @@ export const BulkSendModal: React.FC<BulkSendModalProps> = ({
 
     // 1. Copy message
     await copyToClipboard(target.message);
-    onToast(`Đã sao chép tin nhắn em ${target.student.name}! Đang mở Zalo...`, 'success');
+    onToast(`Đã sao chép tin em ${target.student.name} và mở Zalo. Sau khi gửi xong trong Zalo, hãy bấm “Xác nhận đã gửi”.`, 'info');
 
-    // 2. Mark as sent in state
+    // 2. Chỉ ghi là "Đã mở Zalo — chờ gửi": KHÔNG được tính là đã gửi.
+    // Chỉ khi thầy/cô bấm "Xác nhận đã gửi" sau khi gửi thật trong Zalo
+    // thì mục này mới chuyển sang 'success' (xem handleConfirmSent).
+    setStatusMap(prev => ({
+      ...prev,
+      [target.student.id]: { status: 'opened', reason: 'Đã mở Zalo — chờ thầy/cô dán và bấm Gửi, rồi bấm “Xác nhận đã gửi”' },
+    }));
+
+    // 3. Open Zalo chat (giữ nguyên em đang xử lý để thầy/cô xác nhận sau khi gửi)
+    const zaloUrl = getZaloChatUrl(val.cleanedPhone);
+    window.open(zaloUrl, '_blank');
+  };
+
+  // Handler: teacher confirms the message was actually sent in Zalo.
+  // This is the ONLY way an individual-mode item becomes 'success'.
+  const handleConfirmSent = (target: BulkSendTarget) => {
     setStatusMap(prev => ({
       ...prev,
       [target.student.id]: { status: 'success' },
     }));
-
-    // 3. Open Zalo chat
-    const zaloUrl = getZaloChatUrl(val.cleanedPhone);
-    window.open(zaloUrl, '_blank');
-
-    // 4. Move to next target in queue
-    if (activeQueueIndex < targets.length - 1) {
-      setActiveQueueIndex(prev => prev + 1);
+    onToast(`Đã xác nhận gửi xong cho PH em ${target.student.name}!`, 'success');
+    const nextIdx = targets.findIndex((t, idx) => {
+      if (idx <= activeQueueIndex) return false;
+      const st = statusMap[t.student.id]?.status || 'idle';
+      return st !== 'success' && st !== 'failed';
+    });
+    if (nextIdx !== -1) {
+      setActiveQueueIndex(nextIdx);
     }
   };
 
@@ -340,12 +359,13 @@ export const BulkSendModal: React.FC<BulkSendModalProps> = ({
     onToast(`Đã gửi qua Webhook xong! Thành công: ${selectedTargets.length - newlyFailed.length}, Lỗi: ${newlyFailed.length}`, 'info');
   };
 
-  // Copy failed list
+  // Copy failed list (gồm cả số lỗi và số đã mở Zalo nhưng chưa xác nhận gửi)
   const handleCopyFailedList = async () => {
-    if (failedTargets.length === 0) return;
+    const notSentTargets = [...failedTargets, ...openedTargets];
+    if (notSentTargets.length === 0) return;
     const lines = [
-      `📋 DANH SÁCH SĐT PHỤ HUYNH CHƯA GỬI ĐƯỢC ZALO (${failedTargets.length} em):`,
-      ...failedTargets.map((t, idx) => {
+      `📋 DANH SÁCH SĐT PHỤ HUYNH CHƯA GỬI ĐƯỢC ZALO (${notSentTargets.length} em):`,
+      ...notSentTargets.map((t, idx) => {
         const reason = statusMap[t.student.id]?.reason || 'Không kết nối được';
         return `${idx + 1}. Em ${t.student.name} - SĐT: ${t.student.parentPhone || 'Chưa có'} (Lý do: ${reason})`;
       }),
@@ -500,7 +520,7 @@ export const BulkSendModal: React.FC<BulkSendModalProps> = ({
                   <span>Cơ chế bảo mật của Zalo cá nhân:</span>
                 </div>
                 <p className="leading-relaxed">
-                  Zalo cá nhân không cho phép ứng dụng bên ngoài tự ý gửi tin nhắn ngầm. Trình gửi <strong>&quot;1-Chạm Tuần tự&quot;</strong> bên dưới sẽ tự động chép tin nhắn ngắn gọn và mở thẳng đoạn chat Zalo của từng phụ huynh, Thầy/Cô chỉ cần chạm dán &amp; gửi liên tiếp mà không cần tìm danh bạ!
+                  Zalo cá nhân không cho phép ứng dụng bên ngoài tự ý gửi tin nhắn ngầm. Trình gửi <strong>&quot;1-Chạm Tuần tự&quot;</strong> bên dưới sẽ tự động chép tin nhắn ngắn gọn và mở thẳng đoạn chat Zalo của từng phụ huynh, Thầy/Cô chỉ cần chạm dán &amp; gửi liên tiếp mà không cần tìm danh bạ! Trạng thái &quot;Đã gửi&quot; chỉ xuất hiện sau khi Thầy/Cô bấm <strong>&quot;Xác nhận đã gửi&quot;</strong> — mở Zalo ra chưa tính là đã gửi.
                 </p>
               </div>
 
@@ -514,12 +534,12 @@ export const BulkSendModal: React.FC<BulkSendModalProps> = ({
                   <span className="text-[10px] text-emerald-600 font-bold block uppercase">Đã gửi</span>
                   <span className="text-base font-black text-emerald-600">{successTargets.length}</span>
                 </div>
-                <div className={`p-2.5 rounded-xl border ${failedTargets.length > 0 ? 'bg-rose-50 border-rose-200' : 'bg-slate-50 border-slate-200'}`}>
-                  <span className={`text-[10px] font-bold block uppercase ${failedTargets.length > 0 ? 'text-rose-600' : 'text-slate-500'}`}>
+                <div className={`p-2.5 rounded-xl border ${failedTargets.length + openedTargets.length > 0 ? 'bg-rose-50 border-rose-200' : 'bg-slate-50 border-slate-200'}`}>
+                  <span className={`text-[10px] font-bold block uppercase ${failedTargets.length + openedTargets.length > 0 ? 'text-rose-600' : 'text-slate-500'}`}>
                     Số lỗi / Chưa gửi
                   </span>
-                  <span className={`text-base font-black ${failedTargets.length > 0 ? 'text-rose-600' : 'text-slate-400'}`}>
-                    {failedTargets.length}
+                  <span className={`text-base font-black ${failedTargets.length + openedTargets.length > 0 ? 'text-rose-600' : 'text-slate-400'}`}>
+                    {failedTargets.length + openedTargets.length}
                   </span>
                 </div>
               </div>
@@ -564,14 +584,40 @@ export const BulkSendModal: React.FC<BulkSendModalProps> = ({
 
                   {/* Action Buttons for Active Student */}
                   <div className="space-y-2">
-                    <button
-                      type="button"
-                      onClick={() => handleSendSingleInQueue(activeTarget)}
-                      className="w-full py-3 px-4 bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-700 hover:to-indigo-700 text-white font-black text-xs sm:text-sm rounded-2xl shadow-md shadow-blue-500/25 transition-all flex items-center justify-center gap-2"
-                    >
-                      <Send className="w-4 h-4 text-yellow-300" />
-                      <span>👉 Mở Zalo gửi PH em {activeTarget.student.name}</span>
-                    </button>
+                    {statusMap[activeTarget.student.id]?.status === 'opened' && (
+                      <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 font-bold">
+                        ⏳ Đã mở Zalo cho em này — thầy/cô dán tin và bấm Gửi trong Zalo xong thì bấm nút xác nhận dưới đây.
+                      </div>
+                    )}
+                    {statusMap[activeTarget.student.id]?.status === 'opened' ? (
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmSent(activeTarget)}
+                        className="w-full py-3 px-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs sm:text-sm rounded-2xl shadow-md shadow-emerald-500/25 transition-all flex items-center justify-center gap-2"
+                      >
+                        <CheckCircle2 className="w-4 h-4 text-yellow-300" />
+                        <span>✓ Xác nhận đã gửi cho PH em {activeTarget.student.name}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleSendSingleInQueue(activeTarget)}
+                        className="w-full py-3 px-4 bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-700 hover:to-indigo-700 text-white font-black text-xs sm:text-sm rounded-2xl shadow-md shadow-blue-500/25 transition-all flex items-center justify-center gap-2"
+                      >
+                        <Send className="w-4 h-4 text-yellow-300" />
+                        <span>👉 Mở Zalo gửi PH em {activeTarget.student.name}</span>
+                      </button>
+                    )}
+                    {statusMap[activeTarget.student.id]?.status === 'opened' && (
+                      <button
+                        type="button"
+                        onClick={() => handleSendSingleInQueue(activeTarget)}
+                        className="w-full py-2 px-3 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 font-bold text-xs rounded-xl transition-colors flex items-center justify-center gap-1.5"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Mở lại Zalo (chép lại tin) em {activeTarget.student.name}</span>
+                      </button>
+                    )}
 
                     <div className="flex gap-2">
                       <button
@@ -601,7 +647,7 @@ export const BulkSendModal: React.FC<BulkSendModalProps> = ({
                   <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
                   <p className="font-extrabold text-sm text-emerald-900">Đã duyệt hết danh sách học sinh!</p>
                   <p className="text-xs text-emerald-700">
-                    Đã gửi thành công: <strong>{successTargets.length}</strong> | Chưa gửi được: <strong>{failedTargets.length}</strong>
+                    Đã xác nhận gửi: <strong>{successTargets.length}</strong> | Đang chờ xác nhận: <strong>{openedTargets.length}</strong> | Chưa gửi được: <strong>{failedTargets.length}</strong>
                   </p>
                 </div>
               )}
@@ -670,11 +716,24 @@ export const BulkSendModal: React.FC<BulkSendModalProps> = ({
                           {status === 'failed' && reason && (
                             <p className="text-[10px] text-rose-600 font-medium mt-0.5 truncate">⚠️ {reason}</p>
                           )}
+                          {status === 'opened' && (
+                            <p className="text-[10px] text-amber-700 font-medium mt-0.5 truncate">⏳ Đã mở Zalo — chờ xác nhận đã gửi</p>
+                          )}
                         </div>
 
                         {/* Status / Quick Action */}
                         <div className="shrink-0 ml-2">
-                          {status === 'success' ? (
+                          {status === 'opened' ? (
+                            <button
+                              type="button"
+                              onClick={() => handleConfirmSent(t)}
+                              className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 px-2 py-1 rounded-lg border border-amber-300"
+                              title="Bấm sau khi đã gửi thật trong Zalo"
+                            >
+                              <Check className="w-3 h-3" />
+                              <span>Xác nhận đã gửi</span>
+                            </button>
+                          ) : status === 'success' ? (
                             <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200">
                               <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                               <span>Đã gửi</span>
@@ -713,12 +772,12 @@ export const BulkSendModal: React.FC<BulkSendModalProps> = ({
               </div>
 
               {/* Failed Numbers Summary Callout */}
-              {failedTargets.length > 0 && (
+              {failedTargets.length + openedTargets.length > 0 && (
                 <div className="p-3 bg-rose-50 border border-rose-200 rounded-2xl space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-rose-900 text-xs flex items-center gap-1.5">
                       <PhoneOff className="w-4 h-4 text-rose-600" />
-                      <span>Các số chưa gửi được ({failedTargets.length} em):</span>
+                      <span>Các số chưa gửi được / đang chờ xác nhận ({failedTargets.length + openedTargets.length} em):</span>
                     </span>
                     <button
                       type="button"
@@ -730,7 +789,7 @@ export const BulkSendModal: React.FC<BulkSendModalProps> = ({
                     </button>
                   </div>
                   <div className="space-y-1 max-h-32 overflow-y-auto pr-1 text-[11px]">
-                    {failedTargets.map(t => (
+                    {[...failedTargets, ...openedTargets].map(t => (
                       <div key={t.student.id} className="p-1.5 bg-white rounded-lg border border-rose-200 flex justify-between items-center">
                         <div>
                           <span className="font-bold text-slate-900">{t.student.name}</span>
@@ -940,8 +999,8 @@ export const BulkSendModal: React.FC<BulkSendModalProps> = ({
             {sendMode === 'group'
               ? '💡 Gửi 1 tin duy nhất vào nhóm Zalo lớp'
               : sendMode === 'zaloweb'
-              ? '🤖 Chạy tự động 100% trên Zalo Web (chat.zalo.me)'
-              : `Tiến độ gửi riêng: ${successTargets.length}/${targets.length} em`}
+              ? '🤖 Zalo Web có thể chặn bấm Gửi tự động — chỉ tính là đã gửi khi thấy tin nhắn trong khung chat; số chưa gửi sẽ liệt kê để gửi lại'
+              : `Tiến độ gửi riêng (đã xác nhận): ${successTargets.length}/${targets.length} em${openedTargets.length > 0 ? ` • ${openedTargets.length} đang chờ xác nhận` : ''}`}
           </span>
         </div>
 

@@ -351,11 +351,9 @@ export async function dispatchMessageDirectly(
     }
   }
 
-  // 3. Chế độ gửi trực tiếp trong ứng dụng (Client-Side Direct Dispatch)
-  // Thực hiện trễ mô phỏng quá trình truyền gói tin mạng thực tế
-  await new Promise(resolve => setTimeout(resolve, config.autoSendDelayMs || 350));
-
-  // Kiểm tra giả lập một số lỗi kết nối thường gặp nếu số điện thoại có dấu hiệu đặc biệt
+  // 3. Chưa cấu hình Webhook: ứng dụng KHÔNG thể gửi ngầm và KHÔNG được
+  // báo thành công giả. Trả về lỗi rõ ràng để giao diện chuyển sang
+  // chế độ mở Zalo thủ công (sao chép + dán + bấm Gửi).
   if (validation.cleanedPhone.endsWith('0000') || validation.cleanedPhone.startsWith('0123')) {
     return {
       success: false,
@@ -363,7 +361,10 @@ export async function dispatchMessageDirectly(
     };
   }
 
-  return { success: true };
+  return {
+    success: false,
+    reason: 'Chưa cấu hình cổng Webhook — chỉ mở Zalo để gửi thủ công',
+  };
 }
 
 export async function copyToClipboard(text: string): Promise<boolean> {

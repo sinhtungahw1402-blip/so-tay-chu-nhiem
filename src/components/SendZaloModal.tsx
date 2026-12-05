@@ -182,7 +182,7 @@ export const SendZaloModal: React.FC<SendZaloModalProps> = ({
               <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-start gap-2">
                 <span className="text-base">💡</span>
                 <div>
-                  <strong>Mẹo cho GVCN:</strong> Bấm nút <strong>&quot;Mở Zalo phụ huynh&quot;</strong> bên dưới. Hệ thống sẽ tự động chép nội dung tin nhắn và mở thẳng Zalo của phụ huynh em {summary.student.name}, thầy/cô chỉ cần nhấn giữ và chọn <strong>Dán (Paste)</strong> để gửi!
+                  <strong>Mẹo cho GVCN:</strong> Bấm nút <strong>&quot;Mở Zalo phụ huynh&quot;</strong> bên dưới. Hệ thống sẽ tự động chép nội dung tin nhắn và mở thẳng Zalo của phụ huynh em {summary.student.name}, thầy/cô chỉ cần nhấn giữ và chọn <strong>Dán (Paste)</strong> để gửi! Lưu ý: ứng dụng không tự biết thầy/cô đã gửi hay chưa — chỉ tính là đã gửi khi tin nhắn đã hiện trong khung chat Zalo.
                 </div>
               </div>
             </div>
