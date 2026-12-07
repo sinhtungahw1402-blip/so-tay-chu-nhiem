@@ -32,9 +32,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const weekBonusRecords = bonusRecords.filter(r => r.date >= currentWeek.start && r.date <= currentWeek.end);
   const weekBonusPoints = weekBonusRecords.reduce((s, r) => s + r.pointsAdded, 0);
 
-  // Set of students who violated this week
-  const weekViolatedStudentIds = new Set(weekRecords.map(r => r.studentId));
-  const goodStudentsCount = students.length - weekViolatedStudentIds.size;
+  // Set of active students who violated this week
+  const activeStudentIds = new Set(students.map(s => s.id));
+  const weekViolatedStudentIds = new Set(
+    weekRecords.filter(r => activeStudentIds.has(r.studentId)).map(r => r.studentId)
+  );
+  const goodStudentsCount = Math.max(0, students.length - weekViolatedStudentIds.size);
 
   // Recent 5 records (vi phạm + điểm cộng, mới nhất trước)
   type RecentItem = { kind: 'violation' | 'bonus'; id: string; studentName: string; categoryName: string; points: number; date: string; note: string | undefined; createdAt: string };

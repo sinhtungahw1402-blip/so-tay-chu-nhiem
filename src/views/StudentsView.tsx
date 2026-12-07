@@ -6,7 +6,6 @@ import { downloadSampleExcel, exportStudentsToExcel } from '../utils/excel';
 import {
   Users,
   Search,
-  Plus,
   FileSpreadsheet,
   Download,
   Edit2,

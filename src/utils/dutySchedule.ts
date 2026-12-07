@@ -97,7 +97,9 @@ export function generateDutySchedule(
 ): DutyScheduleResult {
   const fridayTarget = options?.fridayAfternoonCount ?? 5;
   const minPerDay = options?.minPerDay ?? 2;
-  const sortBy: DutySortMode = options?.sortBy ?? 'violations';
+  // Không bao giờ dùng kiểu xếp 'bonus' (nhiều điểm cộng nhất) để phạt trực nhật chiều Thứ 6
+  const requestedSort = options?.sortBy ?? 'violations';
+  const sortBy: DutySortMode = requestedSort === 'bonus' ? 'score' : requestedSort;
 
   const violated = summaries.filter(s => s.totalViolations > 0);
   const rankedViolators = sortSummariesByMode(violated, sortBy);

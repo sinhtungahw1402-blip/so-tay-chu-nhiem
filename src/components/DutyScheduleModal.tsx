@@ -35,9 +35,10 @@ export const DutyScheduleModal: React.FC<DutyScheduleModalProps> = ({
   initialSortBy = 'violations',
   onToast,
 }) => {
+  const normalizedInitialSort: DutySortMode = initialSortBy === 'bonus' ? 'score' : initialSortBy;
   const [activeTab, setActiveTab] = useState<'image' | 'text'>('image');
   const [fridayCount, setFridayCount] = useState<4 | 5>(5);
-  const [sortBy, setSortBy] = useState<DutySortMode>(initialSortBy);
+  const [sortBy, setSortBy] = useState<DutySortMode>(normalizedInitialSort);
   const [topLimit, setTopLimit] = useState<number>(10);
   const [isExportingImage, setIsExportingImage] = useState(false);
   const [hasCopiedText, setHasCopiedText] = useState(false);
@@ -45,7 +46,7 @@ export const DutyScheduleModal: React.FC<DutyScheduleModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setSortBy(initialSortBy);
+      setSortBy(initialSortBy === 'bonus' ? 'score' : initialSortBy);
     }
   }, [isOpen, initialSortBy]);
 

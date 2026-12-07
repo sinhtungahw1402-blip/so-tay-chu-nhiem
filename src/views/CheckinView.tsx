@@ -85,11 +85,20 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
   const [batchNote, setBatchNote] = useState<string>('');
   const [studentSearch, setStudentSearch] = useState<string>('');
 
-  // Đổi chế độ Chấm lỗi / Cộng điểm: xóa lựa chọn cũ để không chấm nhầm loại.
+  // Luôn đảm bảo ID học sinh & hạng mục đang chọn tồn tại (tránh bị rỗng sau khi đồng bộ/nhập Excel)
+  const effectiveSelectedStudentId = students.some(s => s.id === selectedStudentId)
+    ? selectedStudentId
+    : (students[0]?.id || '');
+  const effectiveBatchCatId = activeCategories.some(c => c.id === batchCatId)
+    ? batchCatId
+    : (activeCategories[0]?.id || '');
+
+  // Đổi chế độ Chấm lỗi / Cộng điểm: xóa lựa chọn cũ và đặt lại bộ lọc nhóm.
   const handleSwitchScoreMode = (mode: 'violation' | 'bonus') => {
     setScoreMode(mode);
     setSelectedCatIds(new Set());
     setSelectedStudentIds(new Set());
+    setSelectedGroupFilter('Tất cả');
     const firstCat = (mode === 'bonus' ? bonusCategories : categories)[0];
     if (firstCat) setBatchCatId(firstCat.id);
   };
@@ -163,7 +172,7 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
 
   // Submit Mode 1
   const handleSaveByStudent = () => {
-    if (!selectedStudentId) {
+    if (!effectiveSelectedStudentId) {
       onToast('Vui lòng chọn học sinh!', 'error');
       return;
     }
@@ -172,7 +181,7 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
       return;
     }
 
-    const currentStudent = students.find(s => s.id === selectedStudentId);
+    const currentStudent = students.find(s => s.id === effectiveSelectedStudentId);
     if (!currentStudent) return;
 
     const nowIso = new Date().toISOString();
@@ -236,7 +245,7 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
 
   // Submit Mode 2
   const handleSaveByCategory = () => {
-    if (!batchCatId) {
+    if (!effectiveBatchCatId) {
       onToast(isBonusMode ? 'Vui lòng chọn hạng mục điểm cộng!' : 'Vui lòng chọn lỗi vi phạm!', 'error');
       return;
     }
@@ -248,7 +257,7 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
     const nowIso = new Date().toISOString();
 
     if (isBonusMode) {
-      const currentCat = bonusCategories.find(c => c.id === batchCatId);
+      const currentCat = bonusCategories.find(c => c.id === effectiveBatchCatId);
       if (!currentCat) return;
 
       const newBonusRecords: BonusRecord[] = [];
@@ -278,7 +287,7 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
       return;
     }
 
-    const currentCat = categories.find(c => c.id === batchCatId);
+    const currentCat = categories.find(c => c.id === effectiveBatchCatId);
     if (!currentCat) return;
 
     const newRecords: ViolationRecord[] = [];
@@ -364,7 +373,7 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
     );
   };
 
-  const selectedStudent = students.find(s => s.id === selectedStudentId);
+  const selectedStudent = students.find(s => s.id === effectiveSelectedStudentId);
 
   return (
     <div className="p-4 space-y-4 pb-24 max-w-md mx-auto">
@@ -457,7 +466,7 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
               {isBonusMode ? 'Chọn học sinh được cộng điểm:' : 'Chọn học sinh vi phạm:'}
             </label>
             <select
-              value={selectedStudentId}
+              value={effectiveSelectedStudentId}
               onChange={(e) => setSelectedStudentId(e.target.value)}
               className="w-full px-3.5 py-2.5 text-sm font-bold bg-slate-50 border border-slate-300 rounded-2xl focus:bg-white focus:border-blue-500 focus:outline-none text-slate-800"
             >
@@ -642,7 +651,7 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
               </button>
             </div>
             <select
-              value={batchCatId}
+              value={effectiveBatchCatId}
               onChange={(e) => setBatchCatId(e.target.value)}
               className="w-full px-3.5 py-2.5 text-sm font-bold bg-slate-50 border border-slate-300 rounded-2xl focus:bg-white focus:border-blue-500 focus:outline-none text-slate-800"
             >

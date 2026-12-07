@@ -60,7 +60,7 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
   var className = (initialData && initialData.className) || 'Lớp';
   var scriptSubTitle = (initialData && initialData.reportTitle)
     ? ('Tự động gửi ' + initialData.reportTitle)
-    : 'Tự động gửi tin nhắn vi phạm riêng cho phụ huynh';
+    : 'Tự động gửi tin nhắn nề nếp riêng cho phụ huynh';
   var targets = (initialData && Array.isArray(initialData.targets)) ? initialData.targets : [];
 
   var isRunning = false;
@@ -75,7 +75,7 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
       '<div>',
         '<div style="font-weight:800;font-size:14px;display:flex;align-items:center;gap:6px;">',
           '<span id="scn-header-title">🏫 Sổ Chủ Nhiệm Lớp ' + className + '</span>',
-          '<span style="background:#fef08a;color:#854d0e;font-size:10px;padding:2px 6px;border-radius:10px;font-weight:900;">TỰ ĐỘNG</span>',
+          '<span style="background:#fef08a;color:#854d0e;font-size:10px;padding:2px 6px;border-radius:10px;font-weight:900;">TỰ ĐỘNG v2</span>',
         '</div>',
         '<div id="scn-header-subtitle" style="font-size:11px;opacity:0.9;margin-top:2px;">' + scriptSubTitle + '</div>',
       '</div>',
@@ -113,7 +113,6 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
         '<div style="width:100%;height:6px;background:#e2e8f0;border-radius:10px;overflow:hidden;">',
           '<div id="scn-progress-bar" style="width:0%;height:100%;background:#0068ff;transition:width 0.3s;"></div>',
         '</div>',
-        '<div style="font-size:11px;color:#92400e;margin-top:6px;">⚠️ Zalo Web có thể chặn bấm Gửi tự động — chỉ tính là đã gửi khi thấy tin nhắn xuất hiện trong khung chat; số nào chưa gửi sẽ hiện rõ để gửi lại.</div>',
       '</div>',
 
       '<div id="scn-list-container" style="flex:1;overflow-y:auto;max-height:280px;padding:4px 16px;"></div>',
@@ -149,7 +148,7 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
       if (t.status === 'idle') badge = '<span style="color:#94a3b8;">Chờ</span>';
       else if (t.status === 'sending') badge = '<span style="color:#0068ff;">Đang gửi...</span>';
       else if (t.status === 'success') badge = '<span style="color:#16a34a;background:#dcfce7;padding:2px 6px;border-radius:6px;">✓ Đã gửi</span>';
-      else if (t.status === 'failed') badge = '<span style="color:#e11d48;background:#ffe4e6;padding:2px 6px;border-radius:6px;">✕ Lỗi</span>';
+      else if (t.status === 'failed') badge = '<span style="color:#e11d48;background:#ffe4e6;padding:2px 6px;border-radius:6px;">✕ Chưa gửi</span>';
 
       return [
         '<div id="scn-item-' + i + '" style="padding:8px 0;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #f1f5f9;font-size:12px;">',
@@ -173,7 +172,7 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
       var parsed = JSON.parse(trimmed.slice(idx + BATCH_PREFIX.length));
       if (!parsed || !Array.isArray(parsed.targets) || parsed.targets.length === 0) return false;
       className = parsed.className || 'Lớp';
-      scriptSubTitle = parsed.reportTitle ? ('Tự động gửi ' + parsed.reportTitle) : 'Tự động gửi tin nhắn vi phạm riêng cho phụ huynh';
+      scriptSubTitle = parsed.reportTitle ? ('Tự động gửi ' + parsed.reportTitle) : 'Tự động gửi tin nhắn nề nếp riêng cho phụ huynh';
       targets = parsed.targets;
       headerTitle.innerText = '🏫 Sổ Chủ Nhiệm Lớp ' + className;
       headerSubtitle.innerText = scriptSubTitle;
@@ -261,91 +260,6 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
     }
   }
 
-  function findChatInputContainer(chatInput) {
-    var cur = chatInput;
-    var inputRect = chatInput.getBoundingClientRect();
-    var best = chatInput.parentElement;
-    for (var up = 0; up < 5 && cur && cur.parentElement; up++) {
-      cur = cur.parentElement;
-      if (cur === document.body) break;
-      var r = cur.getBoundingClientRect();
-      if (r.width >= inputRect.width && r.height <= 300) {
-        best = cur;
-      }
-    }
-    return best || document;
-  }
-
-  function findZaloSendButton(chatInput) {
-    var inputRect = chatInput.getBoundingClientRect();
-    var container = findChatInputContainer(chatInput);
-
-    var selectors = [
-      '[aria-label*="Gửi" i]',
-      '[aria-label*="Send" i]',
-      '[title*="Gửi" i]',
-      '[title*="Send" i]',
-      '#send-btn',
-      '#sendBtn',
-      '#send-msg-btn',
-      '[data-id="btn_Send"]',
-      '[data-id="btn_SendMsg"]',
-      '[data-id*="btn_Send" i]',
-      '[data-translate-title*="SEND" i]',
-      '[data-translate-inner*="STR_SEND" i]',
-      '.send-msg-btn',
-      '.btn-send-msg',
-      '.btn-send',
-      '.send-btn',
-      '.chat-input__send',
-      '.chat-input__btn[icon*="send" i]',
-      '[icon*="send" i]',
-      '[class*="icon-send" i]',
-      '[class*="send-btn" i]',
-      '[class*="btn-send" i]',
-      '[class*="Send_24" i]',
-      '[class*="Sent_24" i]'
-    ];
-
-    for (var s = 0; s < selectors.length; s++) {
-      try {
-        var found = container.querySelectorAll(selectors[s]);
-        if (!found || found.length === 0) found = document.querySelectorAll(selectors[s]);
-        for (var f = 0; f < found.length; f++) {
-          var el = found[f];
-          if (panel.contains(el) || chatInput.contains(el)) continue;
-          if (!isElementUsable(el)) continue;
-          var r = el.getBoundingClientRect();
-          if (r.width > 0 && r.height > 0 && r.top >= window.innerHeight * 0.4 && r.left >= inputRect.left) {
-            return el;
-          }
-        }
-      } catch (e) {}
-    }
-
-    var allEls = container.querySelectorAll('button, a, div, span, i, svg');
-    var bestCandidate = null;
-    var maxRight = -1;
-    for (var j = 0; j < allEls.length; j++) {
-      var cand = allEls[j];
-      if (panel.contains(cand) || chatInput.contains(cand) || cand.contains(chatInput)) continue;
-      var cr = cand.getBoundingClientRect();
-      if (
-        cr.width >= 16 && cr.width <= 72 &&
-        cr.height >= 16 && cr.height <= 72 &&
-        cr.top >= inputRect.top - 15 &&
-        cr.bottom <= window.innerHeight &&
-        cr.left >= inputRect.left + inputRect.width * 0.65
-      ) {
-        if (cr.right > maxRight) {
-          maxRight = cr.right;
-          bestCandidate = cand;
-        }
-      }
-    }
-    return bestCandidate;
-  }
-
   function textOf(el) {
     if (!el) return '';
     return (el.innerText || el.textContent || '');
@@ -361,18 +275,79 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
     return true;
   }
 
+  function getLiveChatInput() {
+    return document.getElementById('richInput')
+      || document.querySelector('#chatInput div[contenteditable]')
+      || document.querySelector('div[contenteditable="true"].rich-input')
+      || document.querySelector('div[contenteditable="true"].rich-text-input')
+      || document.querySelector('#chatInput .rich-input');
+  }
+
+  function findZaloSendButton() {
+    var selectors = [
+      '#chatInput .send-msg-btn',
+      '.send-msg-btn',
+      '[data-translate-title="STR_SEND"]',
+      '[data-translate-inner="STR_SEND"]',
+      '#send-btn',
+      '#sendBtn',
+      '#send-msg-btn',
+      '[data-id="btn_Send"]',
+      '[data-id="btn_SendMsg"]',
+      '.btn-send-msg',
+      '.btn-send',
+      '.chat-input__send',
+      '[icon="Sent-msg_24_Line"]',
+      '[class*="Sent-msg" i]'
+    ];
+
+    for (var s = 0; s < selectors.length; s++) {
+      try {
+        var found = document.querySelectorAll(selectors[s]);
+        for (var f = 0; f < found.length; f++) {
+          var el = found[f];
+          if (panel.contains(el)) continue;
+          if (!isElementUsable(el)) continue;
+          return el;
+        }
+      } catch (e) {}
+    }
+
+    var normalGroup = document.querySelector('#chatInput .normal-buttons-group, .normal-buttons-group');
+    if (normalGroup) {
+      var btns = normalGroup.querySelectorAll('.chat-box-input-button, button, a, div[role="button"]');
+      var rightmost = null;
+      var maxR = -1;
+      for (var b = 0; b < btns.length; b++) {
+        if (!isElementUsable(btns[b])) continue;
+        var br = btns[b].getBoundingClientRect();
+        if (br.right > maxR) {
+          maxR = br.right;
+          rightmost = btns[b];
+        }
+      }
+      if (rightmost) return rightmost;
+    }
+
+    return null;
+  }
+
   function isFriendRequestPending() {
-    var bodyText = textOf(document.body).toLowerCase();
+    var chatPane = document.getElementById('chatView')
+      || document.getElementById('messageView')
+      || document.querySelector('.chat-box-view')
+      || document.querySelector('#chatInput');
+    if (!chatPane) return false;
+    var paneText = textOf(chatPane).toLowerCase();
     var phrases = [
       'đang chờ người này đồng ý',
       'đã gửi yêu cầu kết bạn',
-      'gửi yêu cầu kết bạn',
       'chưa phải là bạn bè',
       'chưa là bạn bè',
       'chờ người này đồng ý'
     ];
     for (var i = 0; i < phrases.length; i++) {
-      if (bodyText.indexOf(phrases[i]) !== -1) return true;
+      if (paneText.indexOf(phrases[i]) !== -1) return true;
     }
     return false;
   }
@@ -385,16 +360,23 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
     return (message || '').replace(/\\s+/g, ' ').slice(0, 40);
   }
 
-  function countSentBubbles(snippet, chatInput) {
+  function countSentBubbles(snippet) {
     if (!snippet) return 0;
     var normSnippet = snippet.replace(/\\s+/g, ' ').trim();
     if (!normSnippet) return 0;
+    var liveInput = getLiveChatInput();
+    var chatInputRoot = document.getElementById('chatInput');
+    var scope = document.getElementById('messageView')
+      || document.querySelector('.message-view__scroll__inner')
+      || document.getElementById('chatView')
+      || document.body;
     var candidates = [];
-    var all = document.querySelectorAll('div, li, article, section');
+    var all = scope.querySelectorAll('div, li, article, section');
     for (var i = 0; i < all.length; i++) {
       var el = all[i];
       if (panel.contains(el)) continue;
-      if (chatInput && (el === chatInput || el.contains(chatInput))) continue;
+      if (liveInput && (el === liveInput || el.contains(liveInput))) continue;
+      if (chatInputRoot && (el === chatInputRoot || chatInputRoot.contains(el))) continue;
       var t = textOf(el).replace(/\\s+/g, ' ').trim();
       if (t.indexOf(normSnippet) === -1) continue;
       if (t.length > normSnippet.length + 800) continue;
@@ -413,64 +395,36 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
     return kept.length;
   }
 
-  function verifySentMessage(chatInput, message, beforeCount) {
+  function verifySentMessage(message, beforeCount) {
     var snippet = messageSnippet(message);
-    var after = countSentBubbles(snippet, chatInput);
+    var after = countSentBubbles(snippet);
     return after > beforeCount;
   }
 
-  function isChatInputCleared(chatInput) {
-    if (!chatInput || !document.body.contains(chatInput)) return false;
-    var text = textOf(chatInput).replace(/[\\u200B\\r\\n\\s]+/g, '');
-    return text.length === 0;
-  }
-
-  async function submitChatMessage(chatInput, message, beforeCount) {
+  async function submitChatMessage(message, beforeCount) {
     var tried = [];
-    for (var attempt = 1; attempt <= 3; attempt++) {
-      var sendBtn = findZaloSendButton(chatInput);
+    for (var attempt = 1; attempt <= 2; attempt++) {
+      var sendBtn = findZaloSendButton();
       if (sendBtn && isElementUsable(sendBtn)) {
         triggerFullClick(sendBtn);
-        var clickableParent = sendBtn.closest('[role="button"], button, a, div[tabindex], div[class*="btn"], span[class*="btn"]');
-        if (clickableParent && clickableParent !== sendBtn && !panel.contains(clickableParent) && isElementUsable(clickableParent)) {
-          triggerFullClick(clickableParent);
-        }
+        var innerIcon = sendBtn.querySelector('i, svg');
+        if (innerIcon) triggerFullClick(innerIcon);
         tried.push('bấm nút Gửi (lần ' + attempt + ')');
-        await sleep(1500);
-        if (verifySentMessage(chatInput, message, beforeCount)) return { ok: true, tried: tried };
-        if (!document.body.contains(chatInput)) return { ok: false, tried: tried, lostInput: true };
-      }
-
-      var container = findChatInputContainer(chatInput);
-      var inputRect = chatInput.getBoundingClientRect();
-      var allRightIcons = [];
-      var els = container.querySelectorAll('button, a, div, span, i, svg');
-      for (var k = 0; k < els.length; k++) {
-        var item = els[k];
-        if (panel.contains(item) || chatInput.contains(item) || item.contains(chatInput)) continue;
-        if (!isElementUsable(item)) continue;
-        var ir = item.getBoundingClientRect();
-        if (
-          ir.width >= 16 && ir.width <= 72 &&
-          ir.height >= 16 && ir.height <= 72 &&
-          ir.top >= inputRect.top - 15 &&
-          ir.left >= inputRect.left + inputRect.width * 0.65
-        ) {
-          allRightIcons.push({ el: item, right: ir.right });
-        }
-      }
-      allRightIcons.sort(function(a, b) { return b.right - a.right; });
-      for (var rIdx = 0; rIdx < Math.min(allRightIcons.length, 3); rIdx++) {
-        triggerFullClick(allRightIcons[rIdx].el);
-        tried.push('bấm biểu tượng gửi bên phải (lần ' + attempt + ')');
         await sleep(1200);
-        if (verifySentMessage(chatInput, message, beforeCount)) return { ok: true, tried: tried };
-        if (!document.body.contains(chatInput)) return { ok: false, tried: tried, lostInput: true };
+        if (verifySentMessage(message, beforeCount)) return { ok: true, tried: tried };
       }
 
-      chatInput.focus();
+      var liveInput = getLiveChatInput();
+      if (!liveInput) return { ok: false, tried: tried, lostInput: true };
+
+      var inputWrap = document.querySelector('#chatInput .chat-input-container');
+      if (inputWrap) triggerFullClick(inputWrap);
+      liveInput = getLiveChatInput() || liveInput;
+      liveInput.contentEditable = 'true';
+      liveInput.focus();
+      await sleep(100);
       ['keydown', 'keypress', 'keyup'].forEach(function(type) {
-        chatInput.dispatchEvent(new KeyboardEvent(type, {
+        liveInput.dispatchEvent(new KeyboardEvent(type, {
           bubbles: true,
           cancelable: true,
           keyCode: 13,
@@ -482,9 +436,8 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
       });
       tried.push('phím Enter (lần ' + attempt + ')');
       await sleep(1200);
-      if (verifySentMessage(chatInput, message, beforeCount)) return { ok: true, tried: tried };
-      if (!document.body.contains(chatInput)) return { ok: false, tried: tried, lostInput: true };
-      if (attempt < 3) await sleep(800);
+      if (verifySentMessage(message, beforeCount)) return { ok: true, tried: tried };
+      if (attempt < 2) await sleep(600);
     }
     return { ok: false, tried: tried };
   }
@@ -543,7 +496,7 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
     }
 
     targetResult.click();
-    await sleep(1300);
+    await sleep(1400);
 
     if (isFriendRequestPending()) {
       target.status = 'failed';
@@ -553,10 +506,7 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
       return;
     }
 
-    var chatInput = document.getElementById('richInput')
-      || document.querySelector('div[contenteditable="true"].rich-input')
-      || document.querySelector('div[contenteditable="true"]');
-
+    var chatInput = getLiveChatInput();
     if (!chatInput) {
       target.status = 'failed';
       target.reason = 'Không tìm thấy khung nhập tin nhắn';
@@ -564,30 +514,32 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
       return;
     }
 
-    if (isFriendRequestPending()) {
-      target.status = 'failed';
-      target.reason = 'Phụ huynh chưa đồng ý kết bạn nên Zalo chưa cho gửi tin — cần phụ huynh chấp nhận kết bạn trước, rồi gửi lại';
-      renderList();
-      return;
-    }
+    var beforeCount = countSentBubbles(messageSnippet(target.message));
 
-    var beforeCount = countSentBubbles(messageSnippet(target.message), chatInput);
+    var inputWrap = document.querySelector('#chatInput .chat-input-container');
+    if (inputWrap) triggerFullClick(inputWrap);
+    chatInput = getLiveChatInput() || chatInput;
+    chatInput.contentEditable = 'true';
+    chatInput.focus();
+    await sleep(100);
 
+    chatInput = getLiveChatInput() || chatInput;
+    chatInput.contentEditable = 'true';
     chatInput.focus();
     document.execCommand('selectAll', false, null);
     document.execCommand('insertText', false, target.message);
 
-    await sleep(800);
+    await sleep(900);
 
-    var submitResult = await submitChatMessage(chatInput, target.message, beforeCount);
+    var submitResult = await submitChatMessage(target.message, beforeCount);
     if (submitResult && submitResult.ok) {
       target.status = 'success';
     } else if (submitResult && submitResult.lostInput) {
       target.status = 'failed';
-      target.reason = 'Khung nhập tin nhắn biến mất khi đang gửi (Zalo tải lại trang) — chưa xác minh được tin đã gửi, hãy gửi lại';
+      target.reason = 'Khung nhập tin nhắn biến mất khi đang gửi — chưa xác minh được tin đã gửi, hãy gửi lại';
     } else {
       target.status = 'failed';
-      target.reason = 'Đã dán tin nhưng không thấy tin nhắn đã gửi trong khung chat — Zalo chưa bấm Gửi (đã thử: ' + (submitResult && submitResult.tried ? submitResult.tried.join(', ') : 'bấm nút Gửi') + ')';
+      target.reason = 'Đã dán tin nhưng không thấy tin nhắn xuất hiện trong khung chat (đã thử: ' + (submitResult && submitResult.tried ? submitResult.tried.join(', ') : 'bấm nút Gửi') + ')';
     }
     renderList();
   }

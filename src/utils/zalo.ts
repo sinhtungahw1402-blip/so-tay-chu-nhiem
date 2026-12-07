@@ -212,6 +212,8 @@ export function generateClassDailySummaryMessage(
 ): string {
   const dateFormatted = formatDateVN(date);
   const dayOfWeek = getDayOfWeekVN(date);
+  const violatedCount = targets.filter(t => t.records.length > 0).length;
+  const bonusOnlyCount = targets.filter(t => t.records.length === 0 && (t.bonusRecords || []).length > 0).length;
 
   const studentLines = targets.map((t, idx) => {
     const violationSummary = t.records
@@ -223,18 +225,38 @@ export function generateClassDailySummaryMessage(
       })
       .join('; ');
     const bonusAdded = (t.bonusRecords || []).reduce((sum, r) => sum + r.pointsAdded, 0);
-    const bonusPart =
+    const bonusDetail =
       bonusAdded > 0
-        ? ` | Điểm cộng: +${bonusAdded}đ (${(t.bonusRecords || [])
+        ? `Điểm cộng: +${bonusAdded}đ (${(t.bonusRecords || [])
             .map(r => r.categoryName)
             .join(', ')})`
         : '';
-    return `${idx + 1}. ${t.student.name}: ${violationSummary}${bonusPart}`;
+
+    if (violationSummary && bonusDetail) {
+      return `${idx + 1}. ${t.student.name}: ${violationSummary} | ${bonusDetail}`;
+    }
+    if (violationSummary) {
+      return `${idx + 1}. ${t.student.name}: ${violationSummary}`;
+    }
+    if (bonusDetail) {
+      return `${idx + 1}. ${t.student.name}: Không vi phạm • ${bonusDetail}`;
+    }
+    return `${idx + 1}. ${t.student.name}: Không vi phạm`;
   }).join('\n');
 
-  return `[Lớp ${className}] THÔNG BÁO VI PHẠM NỀ NẾP NGÀY ${dateFormatted} (${dayOfWeek})
+  const headerTitle =
+    violatedCount > 0 && bonusOnlyCount === 0
+      ? `THÔNG BÁO VI PHẠM NỀ NẾP NGÀY ${dateFormatted} (${dayOfWeek})`
+      : `THÔNG BÁO NỀ NẾP NGÀY ${dateFormatted} (${dayOfWeek})`;
+
+  const summaryIntro =
+    bonusOnlyCount > 0
+      ? `Hôm nay lớp có ${targets.length} học sinh được ghi nhận nề nếp (${violatedCount} em có vi phạm, ${bonusOnlyCount} em chỉ có điểm cộng):`
+      : `Hôm nay lớp có ${targets.length} học sinh vi phạm nề nếp cần gia đình phối hợp nhắc nhở:`;
+
+  return `[Lớp ${className}] ${headerTitle}
 Kính gửi Quý Phụ huynh,
-Hôm nay lớp có ${targets.length} học sinh vi phạm nề nếp cần gia đình phối hợp nhắc nhở:
+${summaryIntro}
 ${studentLines}
 
 Kính đề nghị Quý Phụ huynh quan tâm, phối hợp đôn đốc các em rèn luyện tốt hơn.

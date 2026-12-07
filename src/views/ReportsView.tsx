@@ -24,7 +24,6 @@ import {
   ChevronDown,
   ChevronUp,
   CheckCircle2,
-  Users,
   Bot,
   ClipboardList,
   ArrowUpDown

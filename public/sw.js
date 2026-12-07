@@ -1,5 +1,5 @@
 // Cache name - bumped to invalidate stale cache
-const CACHE_NAME = 'so-chu-nhiem-v11';
+const _CACHE_NAME = 'so-chu-nhiem-v12';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

@@ -13,7 +13,6 @@ import {
   Smartphone,
   Monitor,
   RefreshCw,
-  Sparkles,
   ShieldCheck,
   CheckCircle2,
   AlertCircle,
@@ -50,15 +49,6 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [manualCode, setManualCode] = useState<string>('');
 
-  // Auto-generate PIN and upload when upload tab opens
-  useEffect(() => {
-    if (isOpen && activeTab === 'upload' && !generatedPin) {
-      handleGenerateAndUpload();
-    }
-  }, [isOpen, activeTab]);
-
-  if (!isOpen) return null;
-
   // Handle generating PIN and uploading data
   const handleGenerateAndUpload = async () => {
     setIsUploading(true);
@@ -80,6 +70,16 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
       onToast(result.error || 'Lỗi khi tải dữ liệu lên đám mây!', 'error');
     }
   };
+
+  // Auto-generate PIN and upload when upload tab opens
+  useEffect(() => {
+    if (isOpen && activeTab === 'upload' && !generatedPin) {
+      handleGenerateAndUpload();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, activeTab]);
+
+  if (!isOpen) return null;
 
   // Handle Copy PIN
   const handleCopyPin = async () => {
