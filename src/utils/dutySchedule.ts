@@ -1,7 +1,7 @@
 import { StudentViolationSummary } from '../types';
 
 export type DutySlotId = 't2' | 't3' | 't4' | 't5' | 't6_sang' | 't6_chieu';
-export type DutySortMode = 'violations' | 'points' | 'score' | 'bonus';
+export type DutySortMode = 'violations' | 'points' | 'score' | 'bonus' | 'total_desc';
 
 export interface DutyAssignee {
   summary: StudentViolationSummary;
@@ -61,6 +61,17 @@ export function sortSummariesByMode(
         a.student.stt - b.student.stt
       );
     }
+    if (mode === 'total_desc') {
+      const scoreA = a.totalPointsAdded - a.totalPointsDeducted;
+      const scoreB = b.totalPointsAdded - b.totalPointsDeducted;
+      return (
+        scoreB - scoreA ||
+        a.totalViolations - b.totalViolations ||
+        b.totalPointsAdded - a.totalPointsAdded ||
+        a.totalPointsDeducted - b.totalPointsDeducted ||
+        a.student.stt - b.student.stt
+      );
+    }
     return (
       b.totalViolations - a.totalViolations ||
       b.totalPointsDeducted - a.totalPointsDeducted ||
@@ -97,9 +108,10 @@ export function generateDutySchedule(
 ): DutyScheduleResult {
   const fridayTarget = options?.fridayAfternoonCount ?? 5;
   const minPerDay = options?.minPerDay ?? 2;
-  // Không bao giờ dùng kiểu xếp 'bonus' (nhiều điểm cộng nhất) để phạt trực nhật chiều Thứ 6
+  // Không bao giờ dùng kiểu xếp 'bonus' hoặc 'total_desc' (điểm cao nhất) để phạt trực nhật chiều Thứ 6
   const requestedSort = options?.sortBy ?? 'violations';
-  const sortBy: DutySortMode = requestedSort === 'bonus' ? 'score' : requestedSort;
+  const sortBy: DutySortMode =
+    requestedSort === 'bonus' || requestedSort === 'total_desc' ? 'score' : requestedSort;
 
   const violated = summaries.filter(s => s.totalViolations > 0);
   const rankedViolators = sortSummariesByMode(violated, sortBy);

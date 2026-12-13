@@ -15,6 +15,7 @@ import { exportViolationReportToExcel } from '../utils/excel';
 import { copyToClipboard, generateCompactPeriodMessage } from '../utils/zalo';
 import { BulkSendTarget } from '../components/BulkSendModal';
 import { DutyScheduleModal } from '../components/DutyScheduleModal';
+import { LeaderboardModal } from '../components/LeaderboardModal';
 import { DutySortMode, sortSummariesByMode } from '../utils/dutySchedule';
 import {
   Calendar,
@@ -26,7 +27,8 @@ import {
   CheckCircle2,
   Bot,
   ClipboardList,
-  ArrowUpDown
+  ArrowUpDown,
+  Trophy
 } from 'lucide-react';
 
 interface ReportsViewProps {
@@ -62,6 +64,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [sortBy, setSortBy] = useState<DutySortMode>('violations');
   const [expandedStudentId, setExpandedStudentId] = useState<string | null>(null);
   const [isDutyModalOpen, setIsDutyModalOpen] = useState(false);
+  const [isLeaderboardModalOpen, setIsLeaderboardModalOpen] = useState(false);
 
   // Compute date range based on filterType
   let startDate = '';
@@ -364,6 +367,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </span>
       </div>
 
+      {/* PROMINENT LEADERBOARD & COMMENDATION BUTTON */}
+      {students.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setIsLeaderboardModalOpen(true)}
+          className="w-full py-3 px-3 bg-gradient-to-r from-amber-500 via-yellow-500 to-orange-500 hover:brightness-105 text-white rounded-2xl text-xs font-black shadow-md shadow-amber-500/25 transition-all flex items-center justify-center gap-2"
+        >
+          <Trophy className="w-4 h-4 text-yellow-100" />
+          <span>Bảng Xếp Hạng &amp; Tuyên Dương ({timeLabel})</span>
+        </button>
+      )}
+
       {/* PROMINENT BULK SEND FOR PERIOD BUTTONS */}
       {totalViolatedStudents > 0 && (
         <div className="space-y-2">
@@ -450,6 +465,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           <span>Xếp thứ tự:</span>
         </span>
         <div className="flex gap-1.5 flex-wrap justify-end">
+          <button
+            type="button"
+            onClick={() => setSortBy('total_desc')}
+            className={`px-2.5 py-1 rounded-xl font-bold border transition-all ${
+              sortBy === 'total_desc'
+                ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            🏆 Tổng điểm cao nhất
+          </button>
           <button
             type="button"
             onClick={() => setSortBy('violations')}
@@ -666,6 +692,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         classInfo={classInfo}
         timePeriodLabel={timeLabel}
         initialSortBy={sortBy}
+        onToast={onToast}
+      />
+
+      <LeaderboardModal
+        isOpen={isLeaderboardModalOpen}
+        onClose={() => setIsLeaderboardModalOpen(false)}
+        summaries={summaries}
+        classInfo={classInfo}
+        timePeriodLabel={timeLabel}
+        filterType={filterType}
+        onChangeFilterType={setFilterType}
         onToast={onToast}
       />
     </div>
