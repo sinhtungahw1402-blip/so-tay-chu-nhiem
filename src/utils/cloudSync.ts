@@ -1,15 +1,16 @@
-import { AppBackupData } from '../types';
+import { isBackupData } from './storage';
+import { SYNC_API_KEY, SYNC_HOST, SYNC_PROJECT_ID } from './syncConfig';
+import { SyncData } from './syncMerge';
 
 /**
- * Đồng bộ qua ntfy.sh (dịch vụ công cộng). Dữ liệu được MÃ HÓA trên máy trước khi gửi:
+ * Đồng bộ qua Firestore của riêng giáo viên. Dữ liệu được MÃ HÓA trên máy trước khi gửi:
  * - Mã đồng bộ 12 ký tự sinh ngẫu nhiên, không bao giờ gửi lên mạng.
- * - Từ mã suy ra khóa AES-256-GCM và địa chỉ kênh; người xem được kênh cũng không đọc được nội dung.
- * - Không gửi cấu hình cổng Webhook / khóa API.
+ * - Từ mã suy ra khóa AES-256-GCM và địa chỉ ô; người xem được ô cũng không đọc được nội dung.
  */
-const HOST = 'https://ntfy.sh/';
 const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // 31 ký tự, bỏ 0 O 1 I L dễ nhầm
 export const SYNC_CODE_LENGTH = 12;
-const MAX_BYTES = 1_900_000;
+// Một ô Firestore chứa tối đa 1 MiB
+const MAX_BYTES = 1_000_000;
 
 export function generateSyncCode(): string {
   let out = '';
@@ -30,7 +31,7 @@ export function formatSyncCode(code: string): string {
   return (code.match(/.{1,4}/g) || []).join('-');
 }
 
-type Bytes = Uint8Array<ArrayBuffer>;
+export type Bytes = Uint8Array<ArrayBuffer>;
 
 function toB64(bytes: Bytes): string {
   let s = '';
@@ -46,102 +47,115 @@ async function pipe(bytes: Bytes, t: CompressionStream | DecompressionStream): P
   return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(t)).arrayBuffer());
 }
 
-async function derive(code: string): Promise<{ key: CryptoKey; topic: string }> {
-  if (!globalThis.crypto?.subtle) {
-    throw new Error('trình duyệt chỉ cho mã hóa khi mở app bằng địa chỉ https. Hãy dùng file sao lưu trong Cài đặt.');
-  }
+export interface SyncKey {
+  key: CryptoKey;
+  id: string;
+}
+
+export async function deriveKey(code: string): Promise<SyncKey> {
+  if (!globalThis.crypto?.subtle) throw new Error('Hãy mở ứng dụng bằng địa chỉ https để đồng bộ.');
+  if (typeof CompressionStream === 'undefined') throw new Error('Trình duyệt quá cũ, hãy cập nhật để đồng bộ.');
   const text = new TextEncoder();
   const base = await crypto.subtle.importKey('raw', text.encode(code), 'PBKDF2', false, ['deriveBits']);
   const bits = new Uint8Array(
     await crypto.subtle.deriveBits(
-      { name: 'PBKDF2', hash: 'SHA-256', salt: text.encode('sochunhiem-sync-v3'), iterations: 310000 },
+      { name: 'PBKDF2', hash: 'SHA-256', salt: text.encode('sochunhiem-sync-v4'), iterations: 310000 },
       base,
       384
     )
   );
   const key = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']);
-  const topic = 'scn3_' + Array.from(bits.slice(32), b => b.toString(16).padStart(2, '0')).join('');
-  return { key, topic };
+  return { key, id: Array.from(bits.slice(32), b => b.toString(16).padStart(2, '0')).join('') };
 }
 
-async function seal(data: AppBackupData, key: CryptoKey): Promise<string> {
-  let bytes: Bytes = new TextEncoder().encode(JSON.stringify(data));
-  const gz = typeof CompressionStream !== 'undefined';
-  if (gz) bytes = await pipe(bytes, new CompressionStream('gzip'));
+export async function seal(data: SyncData, key: CryptoKey): Promise<{ iv: Bytes; data: Bytes }> {
+  const zipped = await pipe(new TextEncoder().encode(JSON.stringify(data)), new CompressionStream('gzip'));
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const enc = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes));
-  return JSON.stringify({ v: 3, gz, iv: toB64(iv), data: toB64(enc) });
+  return { iv, data: new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, zipped)) };
 }
 
-async function unseal(text: string, key: CryptoKey): Promise<AppBackupData> {
-  const box = JSON.parse(text);
-  let bytes: Bytes = new Uint8Array(
-    await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(box.iv) }, key, fromB64(box.data))
-  );
-  if (box.gz) bytes = await pipe(bytes, new DecompressionStream('gzip'));
-  return JSON.parse(new TextDecoder().decode(bytes));
+export async function unseal(box: { iv: Bytes; data: Bytes }, key: CryptoKey): Promise<SyncData> {
+  const zipped: Bytes = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: box.iv }, key, box.data));
+  const data: unknown = JSON.parse(new TextDecoder().decode(await pipe(zipped, new DecompressionStream('gzip'))));
+  if (!isBackupData(data)) throw new Error('Dữ liệu trên mạng không đúng cấu trúc.');
+  return data;
 }
 
-const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+export const isSyncConfigured = (): boolean => SYNC_PROJECT_ID !== '';
 
-/** Bỏ khóa API và địa chỉ cổng gửi tin trước khi chuyển sang máy khác. */
-export function stripSecrets(payload: AppBackupData): AppBackupData {
-  const rest = { ...payload };
-  delete rest.gatewayConfig;
-  return rest;
+/** Phiên bản của ô trên mạng: thời điểm ghi do máy chủ đặt và số thứ tự. */
+export interface Remote {
+  time: string;
+  n: number;
 }
 
-export async function uploadToCloudSync(
-  payload: AppBackupData,
-  code: string
-): Promise<{ success: boolean; error?: string }> {
+const DOCS = `projects/${SYNC_PROJECT_ID}/databases/(default)/documents`;
+
+async function call(path: string, params: string[], init?: RequestInit): Promise<Response> {
+  const query = [...params, ...(SYNC_API_KEY ? [`key=${SYNC_API_KEY}`] : [])].join('&');
+  const url = `${SYNC_HOST}/v1/${DOCS}${path}?${query}`;
   try {
-    const { key, topic } = await derive(normalizeSyncCode(code));
-    const body = await seal(stripSecrets(payload), key);
-    if (body.length > MAX_BYTES) {
-      return { success: false, error: 'Dữ liệu quá lớn để đồng bộ bằng mã. Hãy dùng file sao lưu trong Cài đặt.' };
-    }
-    const response = await fetch(HOST + topic, { method: 'PUT', headers: { Filename: 'dongbo.txt' }, body });
-    return response.ok ? { success: true } : { success: false, error: `Máy chủ báo lỗi HTTP ${response.status}` };
-  } catch (err) {
-    return { success: false, error: `Không gửi được dữ liệu: ${errText(err)}` };
+    return await fetch(url, { ...init, cache: 'no-store', signal: AbortSignal.timeout(30000) });
+  } catch {
+    throw new Error('Không có mạng hoặc không tới được máy chủ đồng bộ.');
   }
 }
 
-export async function downloadFromCloudSync(
-  code: string
-): Promise<{ success: boolean; data?: AppBackupData; error?: string }> {
-  try {
-    const clean = normalizeSyncCode(code);
-    if (clean.length !== SYNC_CODE_LENGTH) {
-      return { success: false, error: `Mã đồng bộ gồm ${SYNC_CODE_LENGTH} ký tự!` };
-    }
-    const { key, topic } = await derive(clean);
-    const response = await fetch(`${HOST}${topic}/json?poll=1&since=all`);
-    if (!response.ok) return { success: false, error: `Máy chủ báo lỗi HTTP ${response.status}` };
+async function fail(res: Response): Promise<never> {
+  if (res.status === 429) throw new Error('Máy chủ đồng bộ đã hết lượt miễn phí hôm nay, mai sẽ tự gửi tiếp.');
+  if (res.status === 403) throw new Error('Máy chủ đồng bộ từ chối (chưa đặt đúng quy tắc Firestore).');
+  throw new Error(`Máy chủ đồng bộ báo lỗi ${res.status}.`);
+}
 
-    const newestFirst = (await response.text()).trim().split('\n').filter(Boolean).reverse();
-    for (const line of newestFirst) {
-      try {
-        const item = JSON.parse(line);
-        let text = item.message;
-        if (item.attachment?.url) {
-          if (!String(item.attachment.url).startsWith(HOST)) continue;
-          const file = await fetch(item.attachment.url);
-          if (!file.ok) continue;
-          text = await file.text();
-        }
-        const data = await unseal(text, key);
-        if (data?.classInfo && Array.isArray(data.students)) return { success: true, data };
-      } catch {
-        // bản tin này hỏng hoặc không phải của mã này: xem bản tin cũ hơn
-      }
-    }
-    return {
-      success: false,
-      error: 'Không tìm thấy dữ liệu cho mã này. Mã có thể gõ nhầm hoặc đã hết hạn, hãy tạo mã mới.',
-    };
-  } catch (err) {
-    return { success: false, error: `Lỗi khi đồng bộ: ${errText(err)}` };
+/** Chỉ hỏi phiên bản, không tải dữ liệu. null = chưa có ô này. */
+export async function remoteVersion(k: SyncKey): Promise<Remote | null> {
+  const res = await call(`/so_lop/${k.id}`, ['mask.fieldPaths=n']);
+  if (res.status === 404) return null;
+  if (!res.ok) return fail(res);
+  const doc = await res.json();
+  return { time: doc.updateTime, n: Number(doc.fields.n.integerValue) };
+}
+
+export async function download(k: SyncKey): Promise<(Remote & { data: SyncData }) | null> {
+  const res = await call(`/so_lop/${k.id}`, []);
+  if (res.status === 404) return null;
+  if (!res.ok) return fail(res);
+  const { fields, updateTime } = await res.json();
+  if (Number(fields.v.integerValue) !== 4) throw new Error('Máy kia dùng bản mới hơn. Hãy tải lại trang để cập nhật ứng dụng.');
+  const data = await unseal({ iv: fromB64(fields.iv.bytesValue), data: fromB64(fields.data.bytesValue) }, k.key);
+  return { time: updateTime, n: Number(fields.n.integerValue), data };
+}
+
+/** Gửi lên, chỉ khi trên mạng vẫn đúng phiên bản `over` (null = chưa có gì). Trả về null nếu máy khác đã gửi trước. */
+export async function upload(k: SyncKey, data: SyncData, over: Remote | null): Promise<Remote | null> {
+  const box = await seal(data, k.key);
+  if (box.data.length > MAX_BYTES) throw new Error('Dữ liệu quá lớn để đồng bộ. Hãy dùng file sao lưu trong Cài đặt.');
+  const n = (over?.n ?? 0) + 1;
+  const res = await call(':commit', [], {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      writes: [
+        {
+          update: {
+            name: `${DOCS}/so_lop/${k.id}`,
+            fields: {
+              v: { integerValue: '4' },
+              n: { integerValue: String(n) },
+              iv: { bytesValue: toB64(box.iv) },
+              data: { bytesValue: toB64(box.data) },
+            },
+          },
+          currentDocument: over ? { updateTime: over.time } : { exists: false },
+        },
+      ],
+    }),
+  });
+  if (!res.ok) {
+    // Lệch phiên bản: máy chủ báo lỗi điều kiện, hoặc quy tắc chặn vì n không nối tiếp
+    const now = await remoteVersion(k).catch(() => undefined);
+    if (now !== undefined && now?.time !== over?.time) return null;
+    return fail(res);
   }
+  return { time: (await res.json()).writeResults[0].updateTime, n };
 }

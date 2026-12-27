@@ -53,6 +53,9 @@ import { BonusCategoryModal } from './components/BonusCategoryModal';
 import { SendZaloModal } from './components/SendZaloModal';
 import { BulkSendModal, BulkSendTarget } from './components/BulkSendModal';
 import { CloudSyncModal } from './components/CloudSyncModal';
+import { SyncBanner } from './components/SyncBanner';
+import { useSync } from './utils/useSync';
+import { PullMode } from './utils/syncEngine';
 
 import { OverviewView } from './views/OverviewView';
 import { CheckinView } from './views/CheckinView';
@@ -329,6 +332,20 @@ export const App: React.FC = () => {
     setFailedDispatches(getStoredFailedDispatches());
   };
 
+  const sync = useSync(handleReloadAllData);
+  const handleSyncUpdate = async (mode: PullMode = 'merge') => {
+    const res = await sync.update(mode);
+    if (!res.ok) {
+      addToast(res.message, 'error');
+      return;
+    }
+    addToast(
+      `Đã cập nhật: ${res.summary || 'không có gì khác'}.` +
+        (res.conflicts ? ` Có ${res.conflicts} chỗ hai máy cùng sửa, đã giữ theo máy này.` : ''),
+      'success'
+    );
+  };
+
   // Open Zalo Modal for single student
   const handleOpenSendZalo = (summary: StudentViolationSummary, timePeriodLabel: string) => {
     setSelectedSummaryForZalo(summary);
@@ -366,7 +383,9 @@ export const App: React.FC = () => {
         classInfo={classInfo}
         activeTab={activeTab}
         onOpenCloudSync={() => setIsCloudSyncOpen(true)}
+        syncStatus={sync.status}
       />
+      <SyncBanner status={sync.status} busy={sync.busy} onUpdate={() => handleSyncUpdate()} onOpen={() => setIsCloudSyncOpen(true)} />
 
       {/* Main View Container */}
       <main className="flex-1 w-full max-w-md mx-auto">
@@ -560,7 +579,10 @@ export const App: React.FC = () => {
       <CloudSyncModal
         isOpen={isCloudSyncOpen}
         onClose={() => setIsCloudSyncOpen(false)}
-        onRestoreSuccess={handleReloadAllData}
+        sync={sync}
+        onUpdate={handleSyncUpdate}
+        onReload={handleReloadAllData}
+        onDownloadBackup={handleDownloadBackup}
         onToast={addToast}
       />
 

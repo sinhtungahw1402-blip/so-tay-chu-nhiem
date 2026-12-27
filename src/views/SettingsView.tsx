@@ -570,12 +570,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
           <div>
             <h2 className="text-sm font-extrabold text-indigo-950 flex items-center gap-1.5">
-              <span>Đồng bộ nhanh Điện thoại & Máy tính</span>
+              <span>Đồng bộ các máy của Thầy/Cô</span>
               <span className="text-[10px] bg-indigo-200 text-indigo-900 font-black px-1.5 py-0.5 rounded-full">
                 Có mã hóa
               </span>
             </h2>
-            <p className="text-[11px] text-indigo-700">Chuyển dữ liệu sang máy tính dùng Zalo Web tức thì</p>
+            <p className="text-[11px] text-indigo-700">Làm trên máy này, bấm Cập nhật ở máy kia</p>
           </div>
         </div>
 
@@ -585,7 +585,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           className="w-full py-3 px-4 bg-gradient-to-r from-indigo-600 via-purple-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-black text-xs rounded-2xl shadow-md shadow-indigo-500/25 transition-all flex items-center justify-center gap-2"
         >
           <Sparkles className="w-4 h-4 text-yellow-300" />
-          <span>Mở tính năng Đồng bộ (có mã hóa)</span>
+          <span>Mở Đồng bộ</span>
         </button>
       </div>
 

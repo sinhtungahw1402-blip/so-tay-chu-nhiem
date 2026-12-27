@@ -12,6 +12,7 @@ import * as conduct from '../src/utils/conduct';
 import { generateLeaderboard } from '../src/utils/leaderboard';
 import { generateCompactPeriodMessage } from '../src/utils/zalo';
 import * as sync from '../src/utils/cloudSync';
+import * as merge from '../src/utils/syncMerge';
 
 // localStorage tối thiểu cho Node; `limit` giả lập bộ nhớ đầy
 class MemoryStorage {
@@ -138,24 +139,75 @@ test('chỉ đọc thì không thay đổi dữ liệu đang lưu', () => {
   assert.equal(JSON.stringify(store.dumpRaw()), before);
 });
 
-test('đồng bộ: gửi đi đã mã hóa, không kèm khóa API, nhận về đúng', async () => {
-  const sent: { url: string; body: string }[] = [];
-  globalThis.fetch = (async (url: string, init?: RequestInit) => {
-    if (init?.method === 'PUT') {
-      sent.push({ url, body: String(init.body) });
-      return new Response('{}');
-    }
-    return new Response(sent.filter(s => url.startsWith(s.url)).map(s => JSON.stringify({ message: s.body })).join('\n'));
-  }) as typeof fetch;
+test('đồng bộ: gửi đi đã mã hóa, không kèm khóa API, mã sai không đọc được', async () => {
   const code = sync.generateSyncCode();
   assert.equal(code.length, 12);
-  assert.ok((await sync.uploadToCloudSync(backup({ gatewayConfig: { apiKey: 'BIMAT' } }), code)).success);
-  const wire = sent[0].url + sent[0].body;
-  for (const secret of ['0987654321', '"An"', 'BIMAT', code]) assert.ok(!wire.includes(secret));
-  const got = await sync.downloadFromCloudSync(sync.formatSyncCode(code).toLowerCase());
-  assert.equal(got.data?.students[0].name, 'An');
-  assert.equal(got.data?.gatewayConfig, undefined);
-  assert.equal((await sync.downloadFromCloudSync('AAAABBBBCCCC')).success, false);
+  const k = await sync.deriveKey(sync.normalizeSyncCode(sync.formatSyncCode(code).toLowerCase()));
+  const data = merge.toSyncData(backup({ gatewayConfig: { apiKey: 'BIMAT' } }));
+  assert.ok(!JSON.stringify(data).includes('BIMAT'));
+  const box = await sync.seal(data, k.key);
+  const wire = Buffer.from(box.data).toString('latin1') + k.id;
+  for (const secret of ['0987654321', '"An"', code]) assert.ok(!wire.includes(secret));
+  assert.deepEqual(await sync.unseal(box, k.key), data);
+  await assert.rejects(sync.unseal(box, (await sync.deriveKey('AAAABBBBCCCC')).key));
+});
+
+const sd = (over: object) => ({ classInfo: { className: '9/1' }, students: [], violationRecords: [], bonusRecords: [], violationCategories: [], ...over }) as unknown as merge.SyncData;
+
+test('gộp hai máy: thêm, sửa, xóa ở mỗi bên đều được giữ', () => {
+  const base = sd({ students: [stu('a', 'An'), stu('b', 'Bình')], violationRecords: [vio('a', '2026-09-08', 2), vio('b', '2026-09-08', 3)] });
+  const mine = sd({ students: [{ ...stu('a', 'An'), notes: 'lớp trưởng' }, stu('b', 'Bình')], violationRecords: [...base.violationRecords, vio('a', '2026-09-09', 5)] });
+  const theirs = sd({ students: [{ ...stu('a', 'An'), parentPhone: '09' }, stu('b', 'Bình')], violationRecords: [vio('b', '2026-09-08', 3), vio('b', '2026-09-10', 1)] });
+  const { data, conflicts } = merge.mergeSync(base, mine, theirs);
+  assert.equal(conflicts, 0);
+  assert.deepEqual([data.students[0].notes, data.students[0].parentPhone], ['lớp trưởng', '09']);
+  assert.deepEqual(data.violationRecords.map(r => r.pointsDeducted).sort(), [1, 3, 5]); // lượt 2đ máy kia đã xóa
+  assert.equal(merge.describeChange(base, theirs), 'thêm 1 lượt lỗi, xóa 1 lượt lỗi, sửa 1 học sinh');
+});
+
+test('gộp hai máy: một bên xóa một bên sửa thì giữ; cùng sửa một ô thì theo máy đang bấm', () => {
+  const base = sd({ students: [stu('a', 'An'), stu('b', 'B')] });
+  const r = merge.mergeSync(base, sd({ students: [stu('a', 'An 1')] }), sd({ students: [stu('a', 'An 2'), stu('b', 'B sửa')] }));
+  assert.deepEqual([r.data.students.map(s => s.name), r.conflicts], [['An 1', 'B sửa'], 1]);
+});
+
+test('gộp hai máy: cả hai cùng chốt mức thì giữ đủ lịch sử theo thời gian', () => {
+  const d = (level: string, decidedAt: string) => ({ level, decidedAt });
+  const c = (...x: object[]) => sd({ conduct: { thresholds: {}, weekOverrides: {}, decisions: { k: x } } });
+  const r = merge.mergeSync(c(d('Khá', '1')), c(d('Khá', '1'), d('Tốt', '3')), c(d('Khá', '1'), d('Đạt', '2')));
+  assert.deepEqual(r.data.conduct!.decisions.k.map(x => x.level), ['Khá', 'Đạt', 'Tốt']);
+  const first = merge.mergeSync(sd({}), c(d('Tốt', '3')), c(d('Đạt', '2')));
+  assert.equal(first.data.conduct!.decisions.k.length, 2);
+});
+
+test('gộp ngẫu nhiên 3 máy 300 lượt: mọi máy ra cùng kết quả, không mất hay sống lại lượt nào', () => {
+  let seed = 7;
+  const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  let cloud = sd({});
+  const alive = new Set<string>();
+  const dev = [0, 1, 2].map(() => ({ base: cloud, data: cloud }));
+  for (let i = 0; i < 300; i++) {
+    const m = dev[rnd(3)];
+    const list = m.data.violationRecords;
+    const gone = list.length && rnd(3) === 0 ? list[rnd(list.length)].id : '';
+    if (gone) alive.delete(gone);
+    else alive.add('r' + i);
+    m.data = { ...m.data, violationRecords: gone ? list.filter(r => r.id !== gone) : [...list, { ...vio('a', '2026-09-08', 1), id: 'r' + i }] };
+    if (rnd(4) === 0) {
+      m.data = merge.mergeSync(m.base, m.data, cloud).data;
+      m.base = cloud = m.data;
+    }
+  }
+  for (const m of [...dev, ...dev]) m.base = m.data = cloud = merge.mergeSync(m.base, m.data, cloud).data;
+  for (const m of dev) assert.deepEqual(m.data.violationRecords.map(r => r.id).sort(), [...alive].sort());
+});
+
+test('xóa quá nhiều thì phải hỏi lại, xóa lẻ thì không', () => {
+  const rs = (n: number) => Array.from({ length: n }, (_, i) => vio('s' + i, '2026-09-08', 1));
+  const from = sd({ students: [1, 2, 3, 4].map(i => stu('s' + i, 'x')), violationRecords: rs(100) });
+  assert.equal(merge.massDeletion(from, { ...from, violationRecords: rs(95), students: from.students.slice(1) }), null);
+  assert.match(merge.massDeletion(from, { ...from, violationRecords: [] })!, /100 lượt/);
+  assert.match(merge.massDeletion(from, sd({}))!, /4 học sinh/);
 });
 
 // ---- Xếp loại: trung bình các tuần

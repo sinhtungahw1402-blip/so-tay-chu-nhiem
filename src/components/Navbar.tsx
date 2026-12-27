@@ -1,4 +1,5 @@
 import React from 'react';
+import { SyncStatus } from '../utils/syncEngine';
 import { ClassInfo } from '../types';
 import { GraduationCap, Cloud } from 'lucide-react';
 
@@ -6,9 +7,18 @@ interface NavbarProps {
   classInfo: ClassInfo;
   activeTab: string;
   onOpenCloudSync?: () => void;
+  syncStatus?: SyncStatus;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({ classInfo, onOpenCloudSync }) => {
+const LABEL: Record<SyncStatus['kind'], string> = {
+  off: 'Đồng bộ',
+  ok: 'Đã đồng bộ',
+  incoming: 'Có bản mới',
+  blocked: 'Cần xem',
+  error: 'Chưa đồng bộ',
+};
+
+export const Navbar: React.FC<NavbarProps> = ({ classInfo, onOpenCloudSync, syncStatus }) => {
   return (
     <header className="sticky top-0 z-30 bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-700 text-white shadow-md pt-[var(--sat)]">
       <div className="max-w-md mx-auto px-4 py-3 flex items-center justify-between">
@@ -36,10 +46,10 @@ export const Navbar: React.FC<NavbarProps> = ({ classInfo, onOpenCloudSync }) =>
             type="button"
             onClick={onOpenCloudSync}
             className="flex items-center gap-1.5 bg-white/20 hover:bg-white/30 active:scale-95 px-2.5 py-1.5 rounded-xl border border-white/30 text-white font-bold transition-all shadow-xs"
-            title="Chuyển dữ liệu sang máy khác (có mã hóa)"
+            title="Đồng bộ giữa các máy (có mã hóa)"
           >
             <Cloud className="w-3.5 h-3.5 text-yellow-300" />
-            <span className="text-[11px]">Đồng bộ</span>
+            <span className="text-[11px]">{LABEL[syncStatus?.kind ?? 'off']}</span>
           </button>
         )}
       </div>

@@ -54,7 +54,7 @@
   - Dữ liệu lớp chỉ nằm trong trình duyệt của máy đang dùng. Hãy thường xuyên bấm **Cài đặt ➔ Sao lưu dữ liệu ra file (.json)** và giữ file ở nơi khác.
   - Tự chụp bản sao lưu trong máy mỗi ngày; trước khi nhập Excel, phục hồi, đồng bộ hay xóa về dữ liệu mẫu còn tự tải thêm một file `.json`.
   - Nhập lại Excel giữ nguyên lịch sử của học sinh đã có trong lớp.
-  - Đồng bộ sang máy khác bằng mã 12 ký tự, dữ liệu được mã hóa trên máy trước khi gửi.
+  - Đồng bộ hai chiều giữa các máy qua Firestore của giáo viên: máy nào thao tác thì tự gửi, máy khác bấm **Cập nhật** để gộp vào. Dữ liệu được mã hóa trên máy trước khi gửi. Dự án Firebase đặt trong `src/utils/syncConfig.ts`, quy tắc trong `firebase/firestore.rules`.
 
 ### 6. Sao Lưu & Phục Hồi Dữ Liệu Khi Đổi Điện Thoại
 - **Sao lưu:** Xuất 1 file dữ liệu duy nhất dạng `.json` (Ví dụ: `SaoLuu_SoChuNhiem_Lop_9A1_2026-11-21.json`). Giáo viên có thể gửi file này vào Zalo "Cloud của tôi" hoặc Google Drive.

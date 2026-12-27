@@ -88,6 +88,7 @@ export const SAMPLE_STUDENTS: Student[] = [
 
 const PREFIX = 'sochunhiem_';
 export const SAVE_ERROR_EVENT = 'scn-save-error';
+export const SAVED_EVENT = 'scn-saved';
 
 const BROKEN_SEEN_KEY = 'scn_da_xem_du_lieu_hong';
 const brokenKeys = () => Object.keys(localStorage).filter(k => k.startsWith(PREFIX) && k.includes('__hong_')).sort().join();
@@ -99,6 +100,7 @@ export const markBrokenDataSeen = (): void => localStorage.setItem(BROKEN_SEEN_K
 function write(key: string, value: unknown): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    window.dispatchEvent(new Event(SAVED_EVENT));
     return true;
   } catch (err) {
     console.error(err);
