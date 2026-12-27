@@ -64,7 +64,7 @@ export function sortSummariesByMode(
     }
     if (mode === 'total_desc') {
       if (a.period && b.period) {
-        return b.currentScore - a.currentScore || b.totalPointsAdded - a.totalPointsAdded || a.totalViolations - b.totalViolations || a.student.stt - b.student.stt;
+        return b.period.total - a.period.total || a.totalViolations - b.totalViolations || b.totalPointsAdded - a.totalPointsAdded || a.student.stt - b.student.stt;
       }
       const scoreA = a.totalPointsAdded - a.totalPointsDeducted;
       const scoreB = b.totalPointsAdded - b.totalPointsDeducted;

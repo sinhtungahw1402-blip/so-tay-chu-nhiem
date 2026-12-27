@@ -88,7 +88,7 @@ export const LeaderboardCard: React.FC<LeaderboardCardProps> = ({
             0 lỗi: {result.perfectCount} em
           </span>
           <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-            {result.isAverage ? 'TB cao nhất' : 'Cao nhất'}: {formatNumber(result.highestScore)}đ
+            Cao nhất: {formatNumber(result.highestScore)}đ
           </span>
         </div>
       </div>
@@ -153,7 +153,7 @@ export const LeaderboardCard: React.FC<LeaderboardCardProps> = ({
             </span>
           </h4>
           <span className="text-[9px] text-slate-500 font-semibold">
-            {result.isAverage ? 'Điểm = trung bình các tuần (thang 100)' : `Tổng điểm = ${result.initialScore} + cộng − trừ`}
+            {result.isCumulative ? `Tổng = số tuần × ${result.initialScore} + cộng − trừ` : `Tổng điểm = ${result.initialScore} + cộng − trừ`}
           </span>
         </div>
 
@@ -164,7 +164,7 @@ export const LeaderboardCard: React.FC<LeaderboardCardProps> = ({
                 <th className="py-1.5 px-2 font-bold w-11 text-center">Hạng</th>
                 <th className="py-1.5 px-2 font-bold">Học sinh</th>
                 <th className="py-1.5 px-2 font-bold text-center">Cộng / Trừ</th>
-                <th className="py-1.5 px-2 font-bold text-right">{result.isAverage ? 'TB tuần' : 'Tổng điểm'}</th>
+                <th className="py-1.5 px-2 font-bold text-right">Tổng điểm</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -213,7 +213,7 @@ export const LeaderboardCard: React.FC<LeaderboardCardProps> = ({
                       {formatNumber(totalScore)}đ
                       {summary.period && (
                         <span className="block text-[9px] text-slate-500 font-semibold whitespace-nowrap">
-                          tổng {formatNumber(summary.period.total)}đ
+                          TB {formatNumber(summary.currentScore)}/tuần
                         </span>
                       )}
                     </td>

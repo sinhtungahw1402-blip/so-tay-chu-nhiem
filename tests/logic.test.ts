@@ -239,10 +239,13 @@ test('cả năm ghép hai học kì theo Điều 8', () => {
   assert.deepEqual([list[0].period!.terms, list[0].rank], [{ hk1: 'Tốt', hk2: 'Đạt' }, 'Khá']);
 });
 
-test('xếp hạng kỳ dài: theo trung bình, bằng nhau thì xét điểm cộng', () => {
-  const [w0, w1] = weeks();
-  const list = conduct.summarizeClass([stu('a', 'A'), stu('b', 'B'), stu('c', 'C')], hk1(), ctx([vio('a', w0, 2), vio('a', w1, 2)], [bon('c', w0, 3), bon('a', w0, 9)]));
-  assert.deepEqual(generateLeaderboard(list).entries.map(e => e.summary.student.id), ['c', 'b', 'a']);
+test('xếp hạng kỳ dài theo tổng cộng dồn, được vượt 100 mỗi tuần', () => {
+  const w0 = weeks()[0];
+  const rs = weeks().slice(0, 5).map(w => vio('z', w, 1)); // 5 tuần có chấm
+  const list = conduct.summarizeClass([stu('thu', 'Thư'), stu('hong', 'Hồng'), stu('quynh', 'Quỳnh')], hk1(),
+    ctx([...rs, vio('hong', w0, 2), vio('quynh', w0, 3)], [bon('thu', w0, 6), bon('hong', weeks()[1], 12), bon('quynh', weeks()[1], 11)]));
+  assert.deepEqual(generateLeaderboard(list).entries.map(e => [e.summary.student.id, e.totalScore]), [['hong', 510], ['quynh', 508], ['thu', 506]]);
+  assert.equal(list[1].currentScore, 99.6); // trung bình để xếp loại vẫn tối đa 100 mỗi tuần
 });
 
 test('mức đã chốt nằm trong bản sao lưu; bản cũ không có thì giữ nguyên', () => {

@@ -425,7 +425,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
             }`}
           >
-            🏆 {period.weeks ? 'Trung bình cao nhất' : 'Tổng điểm cao nhất'}
+            🏆 Tổng điểm cao nhất
           </button>
           <button
             type="button"
