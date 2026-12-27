@@ -8,7 +8,8 @@ import {
   BonusRecord,
   StudentViolationSummary,
   GatewayConfig,
-  FailedDispatchRecord
+  FailedDispatchRecord,
+  ConductData
 } from './types';
 import {
   getStoredClassInfo,
@@ -31,11 +32,14 @@ import {
   isSampleOnly,
   hasUnseenBrokenData,
   markBrokenDataSeen,
-  SAVE_ERROR_EVENT
+  SAVE_ERROR_EVENT,
+  getStoredConduct,
+  saveConduct
 } from './utils/storage';
 import { daysSinceFileBackup, downloadBackupFile, protectBefore, takeSnapshot } from './utils/safety';
+import { getPeriod } from './utils/conduct';
 import { ImportedStudent, planImport, planRelink } from './utils/students';
-import { getTodayDateString } from './utils/date';
+import { getSemester2Range, getTodayDateString } from './utils/date';
 
 import { Navbar } from './components/Navbar';
 import { BottomNav, TabType } from './components/BottomNav';
@@ -66,6 +70,12 @@ export const App: React.FC = () => {
   const [bonusRecords, setBonusRecords] = useState<BonusRecord[]>(getStoredBonusRecords);
   const [gatewayConfig, setGatewayConfig] = useState<GatewayConfig>(getStoredGatewayConfig);
   const [failedDispatches, setFailedDispatches] = useState<FailedDispatchRecord[]>(getStoredFailedDispatches);
+
+  const [conduct, setConduct] = useState<ConductData>(getStoredConduct);
+  const conductContext = { classInfo, categories, records, bonusRecords, conduct };
+  const handleConductChange = (next: ConductData) => {
+    if (saveConduct(next)) setConduct(next);
+  };
 
   // Active navigation tab
   const [activeTab, setActiveTab] = useState<TabType>('overview');
@@ -315,6 +325,7 @@ export const App: React.FC = () => {
     setBonusCategories(getStoredBonusCategories());
     setBonusRecords(getStoredBonusRecords());
     setGatewayConfig(getStoredGatewayConfig());
+    setConduct(getStoredConduct());
     setFailedDispatches(getStoredFailedDispatches());
   };
 
@@ -416,6 +427,8 @@ export const App: React.FC = () => {
             records={records}
             bonusRecords={bonusRecords}
             classInfo={classInfo}
+            conductContext={conductContext}
+            termPeriod={getPeriod(getTodayDateString() >= getSemester2Range().start ? 'hk2' : 'hk1')}
             onOpenAddModal={() => {
               setEditingStudent(null);
               setIsStudentModalOpen(true);
@@ -433,9 +446,9 @@ export const App: React.FC = () => {
         {activeTab === 'reports' && (
           <ReportsView
             students={students}
-            records={records}
-            bonusRecords={bonusRecords}
             classInfo={classInfo}
+            conductContext={conductContext}
+            onConductChange={handleConductChange}
             onOpenSendZalo={handleOpenSendZalo}
             onOpenBulkSend={handleOpenBulkSend}
             onToast={addToast}

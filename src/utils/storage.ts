@@ -1,4 +1,4 @@
-import { ClassInfo, Student, ViolationCategory, ViolationRecord, AppBackupData, FailedDispatchRecord, GatewayConfig, BonusCategory, BonusRecord } from '../types';
+import { ClassInfo, ConductData, Student, ViolationCategory, ViolationRecord, AppBackupData, FailedDispatchRecord, GatewayConfig, BonusCategory, BonusRecord } from '../types';
 
 const STORAGE_KEYS = {
   CLASS_INFO: 'sochunhiem_class_info_v1',
@@ -9,6 +9,7 @@ const STORAGE_KEYS = {
   BONUS_RECORDS: 'sochunhiem_bonus_records_v1',
   FAILED_DISPATCHES: 'sochunhiem_failed_dispatches_v1',
   GATEWAY_CONFIG: 'sochunhiem_gateway_config_v1',
+  CONDUCT: 'sochunhiem_conduct_v1',
 };
 
 export const DEFAULT_CLASS_INFO: ClassInfo = {
@@ -233,6 +234,20 @@ export function clearFailedDispatches(): void {
   localStorage.removeItem(STORAGE_KEYS.FAILED_DISPATCHES);
 }
 
+// Xếp loại rèn luyện: ngưỡng, tuần không tính, mức giáo viên đã chốt
+export const DEFAULT_CONDUCT: ConductData = {
+  thresholds: { good: 96, fair: 85, pass: 70, lowWeek: 80, goodNeedsBonus: true },
+  weekOverrides: {},
+  decisions: {},
+};
+const fillConduct = (c: Partial<ConductData>): ConductData => ({
+  thresholds: { ...DEFAULT_CONDUCT.thresholds, ...c.thresholds },
+  weekOverrides: c.weekOverrides || {},
+  decisions: c.decisions || {},
+});
+export const getStoredConduct = (): ConductData => fillConduct(readObject(STORAGE_KEYS.CONDUCT, DEFAULT_CONDUCT, DEFAULT_CONDUCT));
+export const saveConduct = (data: ConductData): boolean => write(STORAGE_KEYS.CONDUCT, data);
+
 // Cổng gửi tin
 export const getStoredGatewayConfig = (): GatewayConfig =>
   readObject(STORAGE_KEYS.GATEWAY_CONFIG, DEFAULT_GATEWAY_CONFIG, DEFAULT_GATEWAY_CONFIG);
@@ -252,6 +267,7 @@ export function createBackupPayload(): AppBackupData {
     bonusRecords: getStoredBonusRecords(),
     failedDispatches: getStoredFailedDispatches(),
     gatewayConfig: getStoredGatewayConfig(),
+    conduct: getStoredConduct(),
   };
 }
 
@@ -265,6 +281,19 @@ function mergeById<T extends { id: string }>(current: T[], incoming: T[]): T[] {
   const map = new Map(current.map(x => [x.id, x]));
   incoming.forEach(x => map.set(x.id, x));
   return Array.from(map.values());
+}
+
+/** Bản sao lưu cũ chưa có phần xếp loại thì giữ phần đang có trong máy. */
+function putConduct(incoming: ConductData | undefined, over: boolean): boolean {
+  if (!incoming || typeof incoming !== 'object') return true;
+  const next = fillConduct(incoming);
+  if (over) return saveConduct(next);
+  const mine = getStoredConduct();
+  return saveConduct({
+    thresholds: mine.thresholds,
+    weekOverrides: { ...next.weekOverrides, ...mine.weekOverrides },
+    decisions: { ...next.decisions, ...mine.decisions },
+  });
 }
 
 /**
@@ -295,6 +324,7 @@ export function restoreBackupPayload(
     put(data.bonusCategories, getStoredBonusCategories, saveBonusCategories) &&
     put(data.bonusRecords, getStoredBonusRecords, saveBonusRecords) &&
     put(data.failedDispatches, getStoredFailedDispatches, x => saveFailedDispatches(x.slice(0, 200))) &&
+    putConduct(data.conduct, over) &&
     (!over || !data.gatewayConfig || saveGatewayConfig({ ...DEFAULT_GATEWAY_CONFIG, ...data.gatewayConfig }));
 
   if (!ok) {
@@ -321,4 +351,5 @@ export function clearAllData(): void {
   localStorage.removeItem(STORAGE_KEYS.BONUS_RECORDS);
   localStorage.removeItem(STORAGE_KEYS.FAILED_DISPATCHES);
   localStorage.removeItem(STORAGE_KEYS.GATEWAY_CONFIG);
+  localStorage.removeItem(STORAGE_KEYS.CONDUCT);
 }

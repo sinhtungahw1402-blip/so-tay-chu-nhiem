@@ -1,4 +1,5 @@
 import { StudentViolationSummary } from '../types';
+import { formatNumber } from './conduct';
 
 export type DutySlotId = 't2' | 't3' | 't4' | 't5' | 't6_sang' | 't6_chieu';
 export type DutySortMode = 'violations' | 'points' | 'score' | 'bonus' | 'total_desc';
@@ -62,6 +63,9 @@ export function sortSummariesByMode(
       );
     }
     if (mode === 'total_desc') {
+      if (a.period && b.period) {
+        return b.currentScore - a.currentScore || b.totalPointsAdded - a.totalPointsAdded || a.totalViolations - b.totalViolations || a.student.stt - b.student.stt;
+      }
       const scoreA = a.totalPointsAdded - a.totalPointsDeducted;
       const scoreB = b.totalPointsAdded - b.totalPointsDeducted;
       return (
@@ -231,8 +235,8 @@ export function generateDutyScheduleText(
     .map((s, idx) => {
       const bonusPart = s.totalPointsAdded > 0 ? `, +${s.totalPointsAdded}đ cộng` : '';
       return schedule.sortBy === 'points'
-        ? `${idx + 1}. ${s.student.name}: -${s.totalPointsDeducted}đ (${s.totalViolations} lỗi${bonusPart}, còn ${s.currentScore}đ)`
-        : `${idx + 1}. ${s.student.name}: ${s.totalViolations} lỗi (-${s.totalPointsDeducted}đ${bonusPart}, còn ${s.currentScore}đ)`;
+        ? `${idx + 1}. ${s.student.name}: -${s.totalPointsDeducted}đ (${s.totalViolations} lỗi${bonusPart}, ${s.period ? 'trung bình' : 'còn'} ${formatNumber(s.currentScore)}đ)`
+        : `${idx + 1}. ${s.student.name}: ${s.totalViolations} lỗi (-${s.totalPointsDeducted}đ${bonusPart}, ${s.period ? 'trung bình' : 'còn'} ${formatNumber(s.currentScore)}đ)`;
     })
     .join('\n');
 

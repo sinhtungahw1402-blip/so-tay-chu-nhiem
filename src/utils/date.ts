@@ -1,7 +1,6 @@
 // Date utilities for Vietnamese school calendar
 
-export function getTodayDateString(): string {
-  const now = new Date();
+export function getTodayDateString(now = new Date()): string {
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, '0');
   const day = String(now.getDate()).padStart(2, '0');
@@ -85,32 +84,19 @@ export function getCurrentMonthRange(referenceDate = new Date()): { start: strin
   };
 }
 
-export function getSemester1Range(year = new Date().getFullYear()): { start: string; end: string } {
-  // Semester 1: usually Sep 5 of current year to Jan 15 of next year (or current year)
-  const currentMonth = new Date().getMonth() + 1;
-  const startYear = currentMonth < 8 ? year - 1 : year;
-  return {
-    start: `${startYear}-09-01`,
-    end: `${startYear + 1}-01-20`
-  };
+// Năm học bắt đầu từ tháng 8: trước đó vẫn thuộc năm học cũ
+function schoolYearStart(now: Date): number {
+  return now.getMonth() + 1 < 8 ? now.getFullYear() - 1 : now.getFullYear();
 }
 
-export function getSemester2Range(year = new Date().getFullYear()): { start: string; end: string } {
-  const currentMonth = new Date().getMonth() + 1;
-  const targetYear = currentMonth < 8 ? year : year + 1;
-  return {
-    start: `${targetYear}-01-21`,
-    end: `${targetYear}-05-31`
-  };
+export function getSemester1Range(now = new Date()): { start: string; end: string } {
+  const y = schoolYearStart(now);
+  return { start: `${y}-09-01`, end: `${y + 1}-01-20` };
 }
 
-export function getSchoolYearRange(year = new Date().getFullYear()): { start: string; end: string } {
-  const currentMonth = new Date().getMonth() + 1;
-  const startYear = currentMonth < 8 ? year - 1 : year;
-  return {
-    start: `${startYear}-09-01`,
-    end: `${startYear + 1}-05-31`
-  };
+export function getSemester2Range(now = new Date()): { start: string; end: string } {
+  const y = schoolYearStart(now);
+  return { start: `${y + 1}-01-21`, end: `${y + 1}-05-31` };
 }
 
 function toISOFormat(date: Date): string {

@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx';
 import { ClassInfo, Student, StudentViolationSummary } from '../types';
 import { formatDateVN, normalizeDob } from './date';
 import { safeFileName, safeSheetName } from './filename';
-import { formatScoreFormula } from './scoring';
+import { formatRank, formatScoreDetail } from './conduct';
 import { ImportedStudent } from './students';
 import { cleanPhoneNumber } from './zalo';
 
@@ -174,9 +174,20 @@ export function exportViolationReportToExcel(summaries: StudentViolationSummary[
     'Điểm trừ nề nếp': item.totalPointsDeducted,
     'Số lượt cộng điểm': item.totalBonusRecords,
     'Tổng điểm cộng': item.totalPointsAdded,
-    'Điểm rèn luyện còn lại': item.currentScore,
-    'Điểm nề nếp (công thức)': formatScoreFormula(classInfo.initialScore, item.totalPointsAdded, item.totalPointsDeducted, item.currentScore),
-    'Xếp loại nề nếp': item.rank,
+    ...(item.period
+      ? {
+          'Điểm trung bình tuần': item.currentScore,
+          'Số tuần tính điểm': item.period.weeks.length,
+          'Tổng điểm cộng dồn': item.period.total,
+          ...(item.period.terms
+            ? { 'Học kì 1': item.period.terms.hk1, 'Học kì 2': item.period.terms.hk2 }
+            : { 'Mức gợi ý': item.period.suggested || '', 'Cần xem xét': item.period.reasons.join('; ') }),
+        }
+      : {
+          'Điểm rèn luyện còn lại': item.currentScore,
+          'Điểm nề nếp (công thức)': formatScoreDetail(item, classInfo.initialScore),
+        }),
+    'Xếp loại nề nếp': formatRank(item),
     'Chi tiết lỗi': item.records.map(r => `${r.date}: ${r.categoryName}${r.note ? ` (${r.note})` : ''}`).join('; '),
     'Chi tiết điểm cộng': (item.bonusRecords || []).map(r => `${r.date}: ${r.categoryName} (+${r.pointsAdded}đ)${r.note ? ` (${r.note})` : ''}`).join('; ')
   }));
@@ -184,6 +195,22 @@ export function exportViolationReportToExcel(summaries: StudentViolationSummary[
   const worksheet = XLSX.utils.json_to_sheet(exportData);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'TongHopLoi');
+
+  // Sheet điểm từng tuần (kỳ nhiều tuần)
+  const weekRows = summaries
+    .filter(item => item.period)
+    .map(item => ({
+      'STT': item.student.stt,
+      'Họ và tên': item.student.name,
+      ...Object.fromEntries(item.period!.weeks.map(w => [`Tuần ${formatDateVN(w.monday)}`, w.score])),
+      'Trung bình': item.period!.average,
+      'Tổng': item.period!.total,
+    }));
+  if (weekRows.length > 0) {
+    const mondays = Array.from(new Set(summaries.flatMap(s => s.period?.weeks.map(w => w.monday) || []))).sort();
+    const header = ['STT', 'Họ và tên', ...mondays.map(m => `Tuần ${formatDateVN(m)}`), 'Trung bình', 'Tổng'];
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(weekRows, { header }), 'DiemTungTuan');
+  }
 
   // Sheet chi tiết từng lượt cộng điểm (cùng kiểu với cột chi tiết lỗi)
   const bonusRows: Record<string, string | number>[] = [];

@@ -8,6 +8,9 @@ import { safeFileName, safeSheetName } from '../src/utils/filename';
 import { ImportedStudent, planImport, planRelink } from '../src/utils/students';
 import { cleanPhoneNumber, validateVietnamesePhone } from '../src/utils/zalo';
 import * as store from '../src/utils/storage';
+import * as conduct from '../src/utils/conduct';
+import { generateLeaderboard } from '../src/utils/leaderboard';
+import { generateCompactPeriodMessage } from '../src/utils/zalo';
 import * as sync from '../src/utils/cloudSync';
 
 // localStorage tối thiểu cho Node; `limit` giả lập bộ nhớ đầy
@@ -153,4 +156,101 @@ test('đồng bộ: gửi đi đã mã hóa, không kèm khóa API, nhận về 
   assert.equal(got.data?.students[0].name, 'An');
   assert.equal(got.data?.gatewayConfig, undefined);
   assert.equal((await sync.downloadFromCloudSync('AAAABBBBCCCC')).success, false);
+});
+
+// ---- Xếp loại: trung bình các tuần
+const NOW = new Date(2027, 0, 10); // Chủ nhật 10/01/2027
+const hk1 = () => conduct.getPeriod('hk1', { now: NOW });
+const vio = (studentId: string, date: string, points: number, categoryId = 'cat_1') =>
+  ({ id: studentId + date + points, studentId, studentName: '', categoryId, categoryName: categoryId, pointsDeducted: points, date }) as ViolationRecord;
+const bon = (studentId: string, date: string, points: number) => ({ id: 'b' + studentId + date, studentId, studentName: '', pointsAdded: points, date }) as never;
+const ctx = (records: ViolationRecord[], bonusRecords: never[] = [], c = store.DEFAULT_CONDUCT) =>
+  ({ classInfo: { ...store.DEFAULT_CLASS_INFO, initialScore: 100 }, categories: store.DEFAULT_VIOLATION_CATEGORIES, records, bonusRecords, conduct: c });
+const weeks = () => hk1().weeks!;
+
+test('chia tuần theo ngày thứ Năm, không trùng, không sót', () => {
+  assert.equal(conduct.mondayOf('2027-01-10'), '2027-01-04');
+  assert.equal(weeks()[0], '2026-08-31');
+  assert.equal(weeks().at(-1), '2027-01-04'); // không tính tuần chưa tới
+  const months = [-4, -3, -2, -1, 0].flatMap(monthOffset => conduct.getPeriod('month', { now: NOW, monthOffset }).weeks!);
+  assert.deepEqual(months, weeks());
+  const year = conduct.getPeriod('year', { now: new Date(2027, 5, 1) }).weeks!;
+  assert.deepEqual(year, [...conduct.getPeriod('hk1', { now: new Date(2027, 5, 1) }).weeks!, ...conduct.getPeriod('hk2', { now: new Date(2027, 5, 1) }).weeks!]);
+});
+
+test('học kì lấy trung bình tuần, tháng/tuần không cộng dồn lỗi vào một thang 100', () => {
+  const rs = weeks().map(w => vio('a', w, 2));
+  const [a, b] = conduct.summarizeClass([stu('a', 'A'), stu('b', 'B')], hk1(), ctx(rs, [bon('a', weeks()[0], 1), bon('b', weeks()[1], 5)]));
+  assert.equal(a.period!.weeks.length, 19);
+  assert.equal(a.period!.total, 19 * 98 + 1);
+  assert.equal(a.currentScore, conduct.round2((19 * 98 + 1) / 19));
+  assert.deepEqual([a.rank, b.rank, b.currentScore], ['Tốt', 'Tốt', 100]);
+  // Tuần: như cũ
+  const [w] = conduct.summarizeClass([stu('a', 'A')], conduct.getPeriod('week', { now: NOW }), ctx(rs));
+  assert.deepEqual([w.currentScore, w.rank, w.period], [98, 'Tốt', undefined]);
+});
+
+test('tuần nghỉ không tính, giáo viên bật/tắt được, em vào muộn không thiệt', () => {
+  const [w0, w1, w2] = weeks();
+  const rs = [vio('a', w0, 10, 'x'), vio('a', w2, 4)];
+  const run = (c = store.DEFAULT_CONDUCT) => conduct.summarizeClass([stu('a', 'A'), stu('m', 'Muộn', { joinedDate: w2 })], hk1(), ctx(rs, [], c));
+  assert.equal(run()[0].currentScore, 93);
+  assert.deepEqual([run()[1].currentScore, run()[1].period!.weeks.length], [100, 1]);
+  assert.equal(run({ ...store.DEFAULT_CONDUCT, weekOverrides: { [w1]: true, [w0]: false } })[0].currentScore, 98);
+  const [none] = conduct.summarizeClass([stu('a', 'A')], hk1(), ctx([]));
+  assert.deepEqual([none.rank, none.period!.suggested], [conduct.NO_DATA, null]);
+});
+
+test('lỗi nặng và thiếu minh chứng: không gợi ý Tốt, có cảnh báo', () => {
+  const ws = weeks();
+  const others = ws.map(w => vio('z', w, 1));
+  const both = conduct.summarizeClass([stu('a', 'A'), stu('b', 'B')], hk1(), ctx([...others, vio('a', ws[9], 20, 'cat_14'), vio('a', ws[9], 20, 'cat_14')], [bon('a', ws[0], 2)]));
+  assert.ok(both[0].currentScore > 97);
+  assert.equal(both[0].rank, 'Khá');
+  assert.equal(both[0].period!.reasons.length, 2);
+  assert.match(both[1].period!.reasons[0], /minh chứng/);
+  assert.equal(both[1].rank, 'Khá');
+  const off = { ...store.DEFAULT_CONDUCT, thresholds: { ...store.DEFAULT_CONDUCT.thresholds, goodNeedsBonus: false } };
+  assert.equal(conduct.summarizeClass([stu('b', 'B')], hk1(), ctx(others, [], off))[0].rank, 'Tốt');
+});
+
+test('mức giáo viên chốt được ưu tiên; tin cho phụ huynh ghi rõ dự kiến', () => {
+  const rs = weeks().map(w => vio('a', w, 2));
+  const c = { ...store.DEFAULT_CONDUCT, decisions: { '2026-2027|HK1|a': [{ level: 'Đạt', decidedAt: '' }, { level: 'Khá', decidedAt: '' }] } } as typeof store.DEFAULT_CONDUCT;
+  const [before] = conduct.summarizeClass([stu('a', 'A')], hk1(), ctx(rs));
+  const [after] = conduct.summarizeClass([stu('a', 'A')], hk1(), ctx(rs, [], c));
+  assert.deepEqual([after.rank, after.period!.isFinal], ['Khá', true]);
+  const info = ctx([]).classInfo;
+  assert.match(generateCompactPeriodMessage(before, info, 'HK1'), /trung bình: 98\/100 \(19 tuần\) - Xếp loại: Khá \(dự kiến\)/);
+  assert.ok(!generateCompactPeriodMessage(after, info, 'HK1').includes('dự kiến'));
+});
+
+test('cả năm ghép hai học kì theo Điều 8', () => {
+  const L = conduct.CONDUCT_LEVELS;
+  assert.deepEqual(L.map(h2 => L.map(h1 => conduct.combineYear(h1, h2))), [
+    ['Tốt', 'Tốt', 'Khá', 'Khá'],
+    ['Khá', 'Khá', 'Khá', 'Đạt'],
+    ['Khá', 'Đạt', 'Đạt', 'Đạt'],
+    ['Chưa đạt', 'Chưa đạt', 'Chưa đạt', 'Chưa đạt'],
+  ]);
+  const now = new Date(2027, 5, 1);
+  const list = conduct.summarizeClass([stu('a', 'A')], conduct.getPeriod('year', { now }), ctx([vio('a', '2026-10-06', 2), vio('a', '2027-03-02', 20, 'x')], [bon('a', '2026-10-06', 1)]), now);
+  assert.deepEqual([list[0].period!.terms, list[0].rank], [{ hk1: 'Tốt', hk2: 'Đạt' }, 'Khá']);
+});
+
+test('xếp hạng kỳ dài: theo trung bình, bằng nhau thì xét điểm cộng', () => {
+  const [w0, w1] = weeks();
+  const list = conduct.summarizeClass([stu('a', 'A'), stu('b', 'B'), stu('c', 'C')], hk1(), ctx([vio('a', w0, 2), vio('a', w1, 2)], [bon('c', w0, 3), bon('a', w0, 9)]));
+  assert.deepEqual(generateLeaderboard(list).entries.map(e => e.summary.student.id), ['c', 'b', 'a']);
+});
+
+test('mức đã chốt nằm trong bản sao lưu; bản cũ không có thì giữ nguyên', () => {
+  const c = { ...store.DEFAULT_CONDUCT, decisions: { k: [{ level: 'Tốt' as const, decidedAt: '' }] } };
+  store.saveConduct(c);
+  const file = store.createBackupPayload();
+  assert.ok(store.restoreBackupPayload(backup()).success);
+  assert.deepEqual(store.getStoredConduct(), c);
+  store.saveConduct(store.DEFAULT_CONDUCT);
+  store.restoreBackupPayload(file);
+  assert.deepEqual(store.getStoredConduct(), c);
 });

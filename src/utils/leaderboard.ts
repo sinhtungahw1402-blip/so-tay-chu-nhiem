@@ -1,4 +1,5 @@
 import { StudentViolationSummary } from '../types';
+import { formatNumber } from './conduct';
 
 export interface LeaderboardEntry {
   rank: number;
@@ -14,6 +15,7 @@ export interface LeaderboardResult {
   bonusCount: number;
   initialScore: number;
   highestScore: number;
+  isAverage: boolean; // tháng/học kì/năm
 }
 
 /**
@@ -24,6 +26,7 @@ export function computeRankingScore(
   summary: StudentViolationSummary,
   initialScore: number = 100
 ): number {
+  if (summary.period) return summary.currentScore; // tháng/học kì/năm: trung bình các tuần
   const base = Number.isFinite(initialScore) && initialScore > 0 ? initialScore : 100;
   return Math.max(0, base + summary.totalPointsAdded - summary.totalPointsDeducted);
 }
@@ -31,7 +34,8 @@ export function computeRankingScore(
 /**
  * Xếp hạng toàn bộ học sinh theo tổng điểm từ cao xuống thấp.
  * Thứ tự ưu tiên:
- * 1. Tổng điểm (cao -> thấp)
+ * 1. Tổng điểm của tuần, hoặc điểm trung bình các tuần với tháng/học kì/năm (cao -> thấp);
+ *    với tháng/học kì/năm, bằng nhau thì xét tổng điểm cộng trước số lỗi
  * 2. Số lỗi vi phạm (ít -> nhiều)
  * 3. Tổng điểm cộng (nhiều -> ít)
  * 4. Tổng điểm trừ (ít -> nhiều)
@@ -53,6 +57,7 @@ export function generateLeaderboard(
   scored.sort((a, b) => {
     return (
       b.totalScore - a.totalScore ||
+      (a.summary.period ? b.summary.totalPointsAdded - a.summary.totalPointsAdded : 0) ||
       a.summary.totalViolations - b.summary.totalViolations ||
       b.summary.totalPointsAdded - a.summary.totalPointsAdded ||
       a.summary.totalPointsDeducted - b.summary.totalPointsDeducted ||
@@ -105,6 +110,7 @@ export function generateLeaderboard(
     bonusCount,
     initialScore: base,
     highestScore,
+    isAverage: summaries.some(s => s.period),
   };
 }
 
@@ -131,7 +137,7 @@ export function generateLeaderboardText(
   lines.push(`🏆 BẢNG VÀNG XẾP HẠNG & TUYÊN DƯƠNG LỚP ${className.toUpperCase()}`);
   lines.push(`📅 Kỳ xếp hạng: ${timePeriodLabel}`);
   lines.push(
-    `📊 Sĩ số: ${result.totalStudents} em • Nề nếp tốt (0 lỗi): ${result.perfectCount} em • Điểm cao nhất: ${result.highestScore}đ`
+    `📊 Sĩ số: ${result.totalStudents} em • Nề nếp tốt (0 lỗi): ${result.perfectCount} em • ${result.isAverage ? 'Trung bình tuần cao nhất' : 'Điểm cao nhất'}: ${formatNumber(result.highestScore)}đ`
   );
   lines.push('');
 
@@ -152,6 +158,7 @@ export function generateLeaderboardText(
     const tiedText = isTied ? ' (đồng hạng)' : '';
 
     const detailParts: string[] = [];
+    if (summary.period) detailParts.push(`tổng ${formatNumber(summary.period.total)}đ/${summary.period.weeks.length} tuần`);
     if (summary.totalPointsAdded > 0) {
       detailParts.push(`+${summary.totalPointsAdded}đ cộng`);
     }
@@ -162,7 +169,7 @@ export function generateLeaderboardText(
     }
 
     lines.push(
-      `${medal} Hạng ${rank}${tiedText}: ${summary.student.name} — ${totalScore}đ (${detailParts.join(', ')})`
+      `${medal} Hạng ${rank}${tiedText}: ${summary.student.name} — ${formatNumber(totalScore)}đ (${detailParts.join(', ')})`
     );
   });
 

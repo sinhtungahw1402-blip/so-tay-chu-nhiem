@@ -1,7 +1,7 @@
 import React from 'react';
 import { StudentViolationSummary, ClassInfo } from '../types';
 import { formatDateVN, getDayOfWeekVN } from '../utils/date';
-import { formatScoreFormula } from '../utils/scoring';
+import { formatNumber, formatScoreDetail, RANK_COLORS } from '../utils/conduct';
 import { Award, AlertCircle, CheckCircle, GraduationCap } from 'lucide-react';
 
 interface ViolationReportCardProps {
@@ -17,15 +17,9 @@ export const ViolationReportCard: React.FC<ViolationReportCardProps> = ({
   timePeriodLabel,
   cardRef,
 }) => {
-  const { student, records, totalViolations, totalPointsDeducted, bonusRecords, totalBonusRecords, totalPointsAdded, currentScore, rank } = summary;
-  const formula = formatScoreFormula(classInfo.initialScore, totalPointsAdded, totalPointsDeducted, currentScore);
+  const { student, records, totalViolations, totalPointsDeducted, bonusRecords, totalBonusRecords, totalPointsAdded, currentScore, rank, period } = summary;
 
-  const rankColor = {
-    'Tốt': 'bg-emerald-100 text-emerald-800 border-emerald-300',
-    'Khá': 'bg-blue-100 text-blue-800 border-blue-300',
-    'Đạt': 'bg-amber-100 text-amber-800 border-amber-300',
-    'Cần rèn luyện': 'bg-rose-100 text-rose-800 border-rose-300',
-  }[rank];
+  const rankColor = RANK_COLORS[rank];
 
   return (
     <div
@@ -101,19 +95,19 @@ export const ViolationReportCard: React.FC<ViolationReportCardProps> = ({
         </div>
 
         <div className="bg-slate-100 p-2.5 rounded-xl border border-slate-200">
-          <span className="text-[10px] text-slate-500 uppercase font-semibold block">Điểm nề nếp</span>
-          <span className="text-base font-black text-blue-600">{currentScore}</span>
+          <span className="text-[10px] text-slate-500 uppercase font-semibold block">{period ? 'TB tuần' : 'Điểm nề nếp'}</span>
+          <span className="text-base font-black text-blue-600">{formatNumber(currentScore)}</span>
           <span className="text-[10px] text-slate-500 ml-0.5 block">/ 100</span>
         </div>
 
         <div className={`p-2.5 rounded-xl border ${rankColor} flex flex-col justify-center items-center`}>
-          <span className="text-[10px] uppercase font-semibold block">Xếp loại</span>
+          <span className="text-[10px] uppercase font-semibold block">{period && !period.isFinal ? 'Dự kiến' : 'Xếp loại'}</span>
           <span className="text-xs font-black">{rank}</span>
         </div>
       </div>
 
       <p className="text-center text-[11px] font-bold text-slate-600 mb-4">
-        Điểm nề nếp = {formula}
+        Điểm nề nếp = {formatScoreDetail(summary, classInfo.initialScore)}
       </p>
 
       {/* Bonus Details */}

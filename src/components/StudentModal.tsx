@@ -27,6 +27,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({
   const [parentName, setParentName] = useState('');
   const [group, setGroup] = useState('Tổ 1');
   const [notes, setNotes] = useState('');
+  const [joinedDate, setJoinedDate] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -39,6 +40,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({
       setParentName(editingStudent.parentName || '');
       setGroup(editingStudent.group || 'Tổ 1');
       setNotes(editingStudent.notes || '');
+      setJoinedDate(editingStudent.joinedDate || '');
     } else {
       setName('');
       setStt(nextStt);
@@ -48,6 +50,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({
       setParentName('');
       setGroup('Tổ 1');
       setNotes('');
+      setJoinedDate('');
     }
     setError('');
   }, [editingStudent, nextStt, isOpen]);
@@ -68,11 +71,13 @@ export const StudentModal: React.FC<StudentModalProps> = ({
     }
 
     const savedStudent: Student = {
+      ...editingStudent,
       id: editingStudent ? editingStudent.id : `stu_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       stt: Number(stt) || nextStt,
       name: name.trim(),
       gender,
       dob: normalizeDob(dob),
+      joinedDate: joinedDate || undefined,
       parentPhone: cleanedPhone,
       parentName: parentName.trim(),
       group: group.trim() || 'Tổ 1',
@@ -192,6 +197,20 @@ export const StudentModal: React.FC<StudentModalProps> = ({
                 className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none"
               />
             </div>
+          </div>
+
+          <div>
+            <label htmlFor="joined-date" className="block text-xs font-semibold text-slate-600 mb-1">
+              Ngày vào lớp (chỉ điền nếu vào giữa kỳ)
+            </label>
+            <input
+              id="joined-date"
+              type="date"
+              value={joinedDate}
+              onChange={(e) => setJoinedDate(e.target.value)}
+              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-blue-500 focus:outline-none"
+            />
+            <p className="text-[10px] text-slate-500 mt-1">Các tuần trước ngày này không tính vào điểm trung bình của em.</p>
           </div>
 
           <div className="p-3 bg-blue-50/70 rounded-2xl border border-blue-100 space-y-3">

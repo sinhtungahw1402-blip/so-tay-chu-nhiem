@@ -1,3 +1,4 @@
+import { formatNumber } from '../utils/conduct';
 import React from 'react';
 import { ClassInfo } from '../types';
 import { DutyScheduleResult } from '../utils/dutySchedule';
@@ -119,13 +120,13 @@ export const DutyScheduleCard: React.FC<DutyScheduleCardProps> = ({
                       {schedule.sortBy === 'points'
                         ? `-${s.totalPointsDeducted}đ (${s.totalViolations} lỗi)`
                         : schedule.sortBy === 'score'
-                          ? `${s.currentScore}đ (${s.totalViolations} lỗi)`
+                          ? `${formatNumber(s.currentScore)}đ (${s.totalViolations} lỗi)`
                           : schedule.sortBy === 'bonus'
                             ? `+${s.totalPointsAdded}đ (${s.totalViolations} lỗi)`
                             : `${s.totalViolations} lỗi (-${s.totalPointsDeducted}đ)`}
                     </td>
                     <td className="py-1 px-2 text-right font-extrabold text-slate-700">
-                      {s.currentScore}đ
+                      {formatNumber(s.currentScore)}đ
                     </td>
                   </tr>
                 );

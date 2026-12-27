@@ -1,6 +1,6 @@
 import { StudentViolationSummary, ClassInfo, ViolationRecord, BonusRecord, GatewayConfig } from '../types';
 import { formatDateVN, getDayOfWeekVN } from './date';
-import { formatScoreFormula } from './scoring';
+import { formatScoreLine } from './conduct';
 
 export function cleanPhoneNumber(phone: string): string {
   if (!phone) return '';
@@ -154,19 +154,14 @@ export function groupRecordsByDate(records: ViolationRecord[]): { date: string; 
  * Thứ tự cố định: điểm cộng trước, điểm trừ sau, tổng điểm cuối cùng.
  */
 export function generateCompactPeriodMessage(
-  studentName: string,
-  className: string,
-  timePeriodLabel: string,
-  records: ViolationRecord[],
-  totalViolations: number,
-  currentScore: number,
-  rank: string,
-  bonusRecords: BonusRecord[] = [],
-  totalPointsAdded: number = 0,
-  initialScore: number = 100
+  summary: StudentViolationSummary,
+  classInfo: ClassInfo,
+  timePeriodLabel: string
 ): string {
-  const totalPointsDeducted = records.reduce((sum, r) => sum + r.pointsDeducted, 0);
-  const formula = formatScoreFormula(initialScore, totalPointsAdded, totalPointsDeducted, currentScore);
+  const { records, bonusRecords, totalViolations, totalPointsAdded } = summary;
+  const studentName = summary.student.name;
+  const className = classInfo.className;
+  const scoreLine = formatScoreLine(summary, classInfo.initialScore);
 
   const bonusSection =
     bonusRecords.length > 0
@@ -184,7 +179,7 @@ export function generateCompactPeriodMessage(
 Học sinh: ${studentName}
 Kết quả: Em thực hiện rất tốt nội quy, không vi phạm.
 ${bonusSection}
-Điểm nề nếp: ${formula}/100 (Xếp loại: ${rank})`;
+${scoreLine}`;
   }
 
   const grouped = groupRecordsByDate(records);
@@ -205,7 +200,7 @@ Tổng số vi phạm: ${totalViolations} lần | Điểm cộng: +${totalPoints
 ${bonusSection}
 Chi tiết vi phạm theo từng ngày:
 ${daySections}
-Điểm nề nếp: ${formula}/100 (Xếp loại: ${rank})
+${scoreLine}
 Kính báo gia đình phối hợp đôn đốc, nhắc nhở em.`;
 }
 
@@ -309,24 +304,7 @@ Trân trọng cảm ơn!`;
 /**
  * Hàm chung tương thích ngược
  */
-export function generateZaloMessage(
-  summary: StudentViolationSummary,
-  classInfo: ClassInfo,
-  timePeriodLabel: string
-): string {
-  return generateCompactPeriodMessage(
-    summary.student.name,
-    classInfo.className,
-    timePeriodLabel,
-    summary.records,
-    summary.totalViolations,
-    summary.currentScore,
-    summary.rank,
-    summary.bonusRecords || [],
-    summary.totalPointsAdded || 0,
-    classInfo.initialScore
-  );
-}
+export const generateZaloMessage = generateCompactPeriodMessage;
 
 /**
  * Gửi tin nhắn trực tiếp qua Cổng tự động / Webhook hoặc Trình gửi tự động

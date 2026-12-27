@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Student, ClassInfo, ViolationRecord, BonusRecord } from '../types';
 import { cleanPhoneNumber, getZaloChatUrl } from '../utils/zalo';
 import { formatDateVN, normalizeDob } from '../utils/date';
-import { buildStudentSummary, formatScoreFormula } from '../utils/scoring';
+import { formatNumber, formatRank, formatScoreDetail, summarizeClass, ConductContext, Period } from '../utils/conduct';
 import { downloadSampleExcel, exportStudentsToExcel } from '../utils/excel';
 import {
   Users,
@@ -22,6 +22,8 @@ interface StudentsViewProps {
   records: ViolationRecord[];
   bonusRecords: BonusRecord[];
   classInfo: ClassInfo;
+  conductContext: ConductContext;
+  termPeriod: Period; // học kì hiện tại
   onOpenAddModal: () => void;
   onOpenEditModal: (student: Student) => void;
   onDeleteStudent: (id: string) => void;
@@ -34,6 +36,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   records,
   bonusRecords,
   classInfo,
+  conductContext,
+  termPeriod,
   onOpenAddModal,
   onOpenEditModal,
   onDeleteStudent,
@@ -42,6 +46,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('Tất cả');
+
+  const summaryOf = new Map(summarizeClass(students, termPeriod, conductContext).map(x => [x.student.id, x]));
 
   // Groups list
   const availableGroups = ['Tất cả', ...Array.from(new Set(students.map(s => s.group || 'Tổ 1')))];
@@ -166,13 +172,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         ) : (
           filteredStudents.map((s) => {
             const zaloUrl = getZaloChatUrl(s.parentPhone);
-            // Điểm nề nếp toàn thời gian: 100 + điểm cộng − điểm trừ, giới hạn [0, 100]
-            const summary = buildStudentSummary(
-              s,
-              records.filter(r => r.studentId === s.id),
-              bonusRecords.filter(r => r.studentId === s.id),
-              classInfo
-            );
+            const summary = summaryOf.get(s.id)!;
             return (
               <div
                 key={s.id}
@@ -200,11 +200,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         {s.group || 'Tổ 1'} {s.dob ? `• Sinh: ${formatDateVN(normalizeDob(s.dob))}` : ''} {s.notes ? `• ${s.notes}` : ''}
                       </p>
                       <p className="text-[10px] text-slate-500 mt-0.5">
-                        Điểm nề nếp: <strong className="text-slate-800">{summary.currentScore}đ</strong>
-                        <span className="text-slate-400"> ({formatScoreFormula(classInfo.initialScore, summary.totalPointsAdded, summary.totalPointsDeducted, summary.currentScore)})</span>
+                        {termPeriod.term === 'HK1' ? 'Học kì 1' : 'Học kì 2'}: <strong className="text-slate-800">{formatNumber(summary.currentScore)}đ</strong>
+                        <span className="text-slate-500"> ({formatScoreDetail(summary, classInfo.initialScore)})</span>
                         <span className="text-emerald-600 font-bold ml-1">+{summary.totalPointsAdded}đ</span>
                         <span className="text-rose-600 font-bold ml-1">−{summary.totalPointsDeducted}đ</span>
-                        <span className="text-slate-500 ml-1">• {summary.rank}</span>
+                        <span className="text-slate-500 ml-1">• {formatRank(summary)}</span>
                       </p>
                     </div>
                   </div>

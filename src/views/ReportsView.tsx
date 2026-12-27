@@ -1,16 +1,9 @@
 import React, { useState } from 'react';
-import { Student, ViolationRecord, BonusRecord, ClassInfo, StudentViolationSummary, TimeFilterType } from '../types';
-import {
-  getCurrentWeekRange,
-  getLastWeekRange,
-  getCurrentMonthRange,
-  getSemester1Range,
-  getSemester2Range,
-  getSchoolYearRange,
-  formatDateVN,
-  getDayOfWeekVN
-} from '../utils/date';
-import { buildStudentSummary, formatScoreFormula } from '../utils/scoring';
+import { Student, ClassInfo, ConductData, StudentViolationSummary, TimeFilterType } from '../types';
+import { getCurrentWeekRange, formatDateVN, getDayOfWeekVN } from '../utils/date';
+import { ConductContext, formatNumber, formatRank, formatScoreDetail, getPeriod, RANK_COLORS, summarizeClass } from '../utils/conduct';
+import { ConductPanel } from '../components/ConductPanel';
+import { ConductDetail } from '../components/ConductDetail';
 import { exportViolationReportToExcel } from '../utils/excel';
 import { copyToClipboard, generateCompactPeriodMessage } from '../utils/zalo';
 import { BulkSendTarget } from '../components/BulkSendModal';
@@ -33,9 +26,9 @@ import {
 
 interface ReportsViewProps {
   students: Student[];
-  records: ViolationRecord[];
-  bonusRecords: BonusRecord[];
   classInfo: ClassInfo;
+  conductContext: ConductContext;
+  onConductChange: (next: ConductData) => void;
   onOpenSendZalo: (summary: StudentViolationSummary, timePeriodLabel: string) => void;
   onOpenBulkSend: (
     targets: BulkSendTarget[],
@@ -50,14 +43,15 @@ interface ReportsViewProps {
 
 export const ReportsView: React.FC<ReportsViewProps> = ({
   students,
-  records,
-  bonusRecords,
   classInfo,
+  conductContext,
+  onConductChange,
   onOpenSendZalo,
   onOpenBulkSend,
   onToast,
 }) => {
   const [filterType, setFilterType] = useState<TimeFilterType>('week');
+  const [monthOffset, setMonthOffset] = useState(0); // 0 = tháng này, -1 = tháng trước
   const [customStart, setCustomStart] = useState<string>(getCurrentWeekRange().start);
   const [customEnd, setCustomEnd] = useState<string>(getCurrentWeekRange().end);
   const [viewFilter, setViewFilter] = useState<'all' | 'violated_only' | 'good_only'>('all');
@@ -66,75 +60,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [isDutyModalOpen, setIsDutyModalOpen] = useState(false);
   const [isLeaderboardModalOpen, setIsLeaderboardModalOpen] = useState(false);
 
-  // Compute date range based on filterType
-  let startDate = '';
-  let endDate = '';
-  let timeLabel = '';
+  const period = getPeriod(filterType, { monthOffset, customStart, customEnd });
+  const { start: startDate, label: timeLabel } = period;
 
-  const now = new Date();
-  switch (filterType) {
-    case 'week': {
-      const range = getCurrentWeekRange(now);
-      startDate = range.start;
-      endDate = range.end;
-      timeLabel = `Tuần này (${formatDateVN(startDate)} - ${formatDateVN(endDate)})`;
-      break;
-    }
-    case 'last_week': {
-      const range = getLastWeekRange(now);
-      startDate = range.start;
-      endDate = range.end;
-      timeLabel = `Tuần trước (${formatDateVN(startDate)} - ${formatDateVN(endDate)})`;
-      break;
-    }
-    case 'month': {
-      const range = getCurrentMonthRange(now);
-      startDate = range.start;
-      endDate = range.end;
-      const m = now.getMonth() + 1;
-      timeLabel = `Tháng ${m}/${now.getFullYear()}`;
-      break;
-    }
-    case 'hk1': {
-      const range = getSemester1Range(now.getFullYear());
-      startDate = range.start;
-      endDate = range.end;
-      timeLabel = `Học kì 1 (${formatDateVN(startDate)} - ${formatDateVN(endDate)})`;
-      break;
-    }
-    case 'hk2': {
-      const range = getSemester2Range(now.getFullYear());
-      startDate = range.start;
-      endDate = range.end;
-      timeLabel = `Học kì 2 (${formatDateVN(startDate)} - ${formatDateVN(endDate)})`;
-      break;
-    }
-    case 'year': {
-      const range = getSchoolYearRange(now.getFullYear());
-      startDate = range.start;
-      endDate = range.end;
-      timeLabel = `Cả năm học (${formatDateVN(startDate)} - ${formatDateVN(endDate)})`;
-      break;
-    }
-    case 'custom': {
-      startDate = customStart;
-      endDate = customEnd;
-      timeLabel = `Từ ${formatDateVN(startDate)} đến ${formatDateVN(endDate)}`;
-      break;
-    }
-  }
-
-  // Filter records within the date range
-  const filteredRecords = records.filter(r => r.date >= startDate && r.date <= endDate);
-  const filteredBonusRecords = bonusRecords.filter(r => r.date >= startDate && r.date <= endDate);
-
-  // Calculate summaries for each student — một nguồn tính duy nhất (xem src/utils/scoring.ts):
-  // Điểm nề nếp = Điểm ban đầu + Tổng điểm cộng − Tổng điểm trừ, giới hạn [0, 100].
-  const summaries: StudentViolationSummary[] = students.map(student => {
-    const studentRecords = filteredRecords.filter(r => r.studentId === student.id);
-    const studentBonusRecords = filteredBonusRecords.filter(r => r.studentId === student.id);
-    return buildStudentSummary(student, studentRecords, studentBonusRecords, classInfo);
-  });
+  // Tuần: thang 100 như cũ. Tháng, học kì, cả năm: trung bình các tuần (xem src/utils/conduct.ts)
+  const summaries: StudentViolationSummary[] = summarizeClass(students, period, conductContext);
 
   // Filter view based on viewFilter
   const filteredSummaries = summaries.filter(s => {
@@ -181,7 +111,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     if (totalViolatedStudents > 0) {
       textLines.push(`📋 Danh sách học sinh có vi phạm:`);
       sortSummariesByMode(summaries.filter(s => s.totalViolations > 0), sortBy).forEach((s, idx) => {
-        textLines.push(`${idx + 1}. Em ${s.student.name} (${s.student.group || 'Tổ'}): ${s.totalViolations} lỗi (-${s.totalPointsDeducted}đ), +${s.totalPointsAdded}đ cộng -> Còn ${s.currentScore}đ [Xếp loại: ${s.rank}]`);
+        textLines.push(`${idx + 1}. Em ${s.student.name} (${s.student.group || 'Tổ'}): ${s.totalViolations} lỗi (-${s.totalPointsDeducted}đ), +${s.totalPointsAdded}đ cộng -> ${s.period ? 'Trung bình' : 'Còn'} ${formatNumber(s.currentScore)}đ [Xếp loại: ${formatRank(s)}]`);
       });
       textLines.push(``);
     }
@@ -189,7 +119,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     if (studentsWithBonusCount > 0) {
       textLines.push(`🌟 Học sinh được cộng điểm nhiều nhất:`);
       sortSummariesByMode(summaries.filter(s => s.totalBonusRecords > 0), 'bonus').slice(0, 5).forEach((s, idx) => {
-        textLines.push(`${idx + 1}. Em ${s.student.name}: +${s.totalPointsAdded}đ (${s.totalBonusRecords} lượt) -> ${s.currentScore}đ [Xếp loại: ${s.rank}]`);
+        textLines.push(`${idx + 1}. Em ${s.student.name}: +${s.totalPointsAdded}đ (${s.totalBonusRecords} lượt) -> ${formatNumber(s.currentScore)}đ [Xếp loại: ${formatRank(s)}]`);
       });
       textLines.push(``);
     }
@@ -221,18 +151,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       records: s.records,
       bonusRecords: s.bonusRecords,
       date: startDate,
-      message: generateCompactPeriodMessage(
-        s.student.name,
-        classInfo.className,
-        timeLabel,
-        s.records,
-        s.totalViolations,
-        s.currentScore,
-        s.rank,
-        s.bonusRecords,
-        s.totalPointsAdded,
-        classInfo.initialScore
-      ),
+      message: generateCompactPeriodMessage(s, classInfo, timeLabel),
     }));
 
     onOpenBulkSend(
@@ -278,7 +197,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             Tuần trước
           </button>
           <button
-            onClick={() => setFilterType('month')}
+            onClick={() => {
+              setMonthOffset(0);
+              setFilterType('month');
+            }}
             className={`py-2 rounded-xl transition-all ${
               filterType === 'month' ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
@@ -310,6 +232,26 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             Cả năm
           </button>
         </div>
+
+        {filterType === 'month' && (
+          <div className="flex items-center justify-between text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setMonthOffset(monthOffset - 1)}
+              className="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200"
+            >
+              ‹ Tháng trước
+            </button>
+            <button
+              type="button"
+              disabled={monthOffset >= 0}
+              onClick={() => setMonthOffset(monthOffset + 1)}
+              className="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 disabled:opacity-40"
+            >
+              Tháng sau ›
+            </button>
+          </div>
+        )}
 
         {/* Custom date range option */}
         <div className="pt-1 border-t border-slate-100 flex items-center justify-between text-xs">
@@ -367,6 +309,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           {totalClassBonusRecords} lượt • +{totalClassPointsAdded}đ • {studentsWithBonusCount} em được cộng
         </span>
       </div>
+
+      <ConductPanel
+        period={period}
+        summaries={summaries}
+        context={conductContext}
+        onChange={onConductChange}
+        onToast={onToast}
+      />
 
       {/* PROMINENT LEADERBOARD & COMMENDATION BUTTON */}
       {students.length > 0 && (
@@ -475,7 +425,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
             }`}
           >
-            🏆 Tổng điểm cao nhất
+            🏆 {period.weeks ? 'Trung bình cao nhất' : 'Tổng điểm cao nhất'}
           </button>
           <button
             type="button"
@@ -534,12 +484,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         ) : (
           displaySummaries.map((summary) => {
             const isExpanded = expandedStudentId === summary.student.id;
-            const rankBadge = {
-              'Tốt': 'bg-emerald-100 text-emerald-800 border-emerald-200',
-              'Khá': 'bg-blue-100 text-blue-800 border-blue-200',
-              'Đạt': 'bg-amber-100 text-amber-800 border-amber-200',
-              'Cần rèn luyện': 'bg-rose-100 text-rose-800 border-rose-200',
-            }[summary.rank];
+            const rankBadge = RANK_COLORS[summary.rank];
 
             return (
               <div
@@ -560,14 +505,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       <div className="flex items-center gap-1.5">
                         <h4 className="text-xs font-bold text-slate-900">{summary.student.name}</h4>
                         <span className={`text-[10px] font-black px-1.5 py-0.2 rounded-md border ${rankBadge}`}>
-                          {summary.rank}
+                          {formatRank(summary)}
                         </span>
+                        {!!summary.period?.reasons.length && !summary.period.isFinal && (
+                          <span className="text-[10px] font-bold text-amber-700">⚠ Xem xét</span>
+                        )}
                       </div>
                       <p className="text-[10px] text-slate-500 mt-0.5">
                         {summary.student.group || 'Tổ 1'} • Điểm nề nếp:{' '}
-                        <strong className="text-slate-800">{summary.currentScore}đ</strong>
+                        <strong className="text-slate-800">{formatNumber(summary.currentScore)}đ</strong>
                         <span className="text-slate-500 ml-1">
-                          ({formatScoreFormula(classInfo.initialScore, summary.totalPointsAdded, summary.totalPointsDeducted, summary.currentScore)})
+                          ({formatScoreDetail(summary, classInfo.initialScore)})
                         </span>
                       </p>
                       <p className="text-[10px] text-slate-500 mt-0.5">
@@ -612,6 +560,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 {/* Expanded Detailed Violations List */}
                 {isExpanded && (
                   <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-100 bg-slate-50/70 space-y-2">
+                    <ConductDetail
+                      key={period.label}
+                      summary={summary}
+                      period={period}
+                      conduct={conductContext.conduct}
+                      onChange={onConductChange}
+                      onToast={onToast}
+                    />
                     <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
                       <span>Chi tiết các vi phạm trong kỳ:</span>
                       <span className="text-slate-500">

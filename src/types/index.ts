@@ -18,6 +18,7 @@ export interface Student {
   parentName?: string;
   group?: string; // Tổ 1, Tổ 2, Tổ 3, Tổ 4...
   notes?: string;
+  joinedDate?: string; // YYYY-MM-DD, chỉ điền khi vào lớp giữa kỳ
 }
 
 export type ViolationGroup = 'Chuyên cần' | 'Học tập' | 'Kỷ luật - Tác phong' | 'Vệ sinh - Lao động' | 'Khác';
@@ -80,6 +81,43 @@ export interface TimeFilter {
   label: string;
 }
 
+/** Bốn mức rèn luyện theo Điều 8 Thông tư 22/2021/TT-BGDĐT. */
+export type ConductLevel = 'Tốt' | 'Khá' | 'Đạt' | 'Chưa đạt';
+export type ConductRank = ConductLevel | 'Cần rèn luyện' | 'Chưa đủ dữ liệu'; // 'Cần rèn luyện': nhãn riêng của kỳ tuần
+
+export interface ConductDecision {
+  level: ConductLevel;
+  reason?: string;
+  afterDiscipline?: boolean; // đánh giá lại sau khi hoàn thành kỷ luật
+  decidedAt: string;
+}
+
+export interface ConductThresholds {
+  good: number;
+  fair: number;
+  pass: number;
+  lowWeek: number; // tuần dưới mức này thì cảnh báo
+  goodNeedsBonus: boolean;
+}
+
+export interface ConductData {
+  thresholds: ConductThresholds;
+  weekOverrides: Record<string, boolean>; // Thứ Hai của tuần -> có tính / không tính
+  decisions: Record<string, ConductDecision[]>; // "2026-2027|HK1|mã học sinh" -> các lần chốt, mới nhất ở cuối
+}
+
+/** Kết quả của kỳ nhiều tuần (tháng, học kì, năm). */
+export interface PeriodScore {
+  weeks: { monday: string; score: number }[];
+  total: number; // cộng dồn, dùng cho thi đua
+  average: number;
+  suggested: ConductLevel | null;
+  reasons: string[]; // các điểm cần giáo viên xem xét
+  trend: 'up' | 'down' | null;
+  isFinal: boolean; // giáo viên đã chốt
+  terms?: { hk1: ConductRank; hk2: ConductRank };
+}
+
 export interface StudentViolationSummary {
   student: Student;
   records: ViolationRecord[];
@@ -89,8 +127,9 @@ export interface StudentViolationSummary {
   bonusRecords: BonusRecord[];
   totalBonusRecords: number;
   totalPointsAdded: number;
-  currentScore: number;
-  rank: 'Tốt' | 'Khá' | 'Đạt' | 'Cần rèn luyện';
+  currentScore: number; // tuần: thang 100; tháng/học kì/năm: trung bình các tuần
+  rank: ConductRank;
+  period?: PeriodScore; // chỉ có với kỳ nhiều tuần
 }
 
 export interface FailedDispatchRecord {
@@ -131,4 +170,5 @@ export interface AppBackupData {
   bonusRecords?: BonusRecord[];
   failedDispatches?: FailedDispatchRecord[];
   gatewayConfig?: GatewayConfig;
+  conduct?: ConductData;
 }

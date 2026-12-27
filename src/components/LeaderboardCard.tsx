@@ -1,3 +1,4 @@
+import { formatNumber } from '../utils/conduct';
 import React from 'react';
 import { ClassInfo } from '../types';
 import { LeaderboardEntry, LeaderboardResult } from '../utils/leaderboard';
@@ -87,7 +88,7 @@ export const LeaderboardCard: React.FC<LeaderboardCardProps> = ({
             0 lỗi: {result.perfectCount} em
           </span>
           <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-            Cao nhất: {result.highestScore}đ
+            {result.isAverage ? 'TB cao nhất' : 'Cao nhất'}: {formatNumber(result.highestScore)}đ
           </span>
         </div>
       </div>
@@ -127,7 +128,7 @@ export const LeaderboardCard: React.FC<LeaderboardCardProps> = ({
                     {getShortName(entry.summary.student.name)}
                   </div>
                   <div className={`text-sm font-black mt-1 ${scoreClass}`}>
-                    {entry.totalScore}đ
+                    {formatNumber(entry.totalScore)}đ
                   </div>
                   <div className="text-[9px] text-slate-500 font-semibold mt-0.5">
                     {entry.summary.totalPointsAdded > 0 ? `+${entry.summary.totalPointsAdded}đ` : '0 cộng'} •{' '}
@@ -152,7 +153,7 @@ export const LeaderboardCard: React.FC<LeaderboardCardProps> = ({
             </span>
           </h4>
           <span className="text-[9px] text-slate-500 font-semibold">
-            Tổng điểm = {result.initialScore} + cộng − trừ
+            {result.isAverage ? 'Điểm = trung bình các tuần (thang 100)' : `Tổng điểm = ${result.initialScore} + cộng − trừ`}
           </span>
         </div>
 
@@ -163,7 +164,7 @@ export const LeaderboardCard: React.FC<LeaderboardCardProps> = ({
                 <th className="py-1.5 px-2 font-bold w-11 text-center">Hạng</th>
                 <th className="py-1.5 px-2 font-bold">Học sinh</th>
                 <th className="py-1.5 px-2 font-bold text-center">Cộng / Trừ</th>
-                <th className="py-1.5 px-2 font-bold text-right">Tổng điểm</th>
+                <th className="py-1.5 px-2 font-bold text-right">{result.isAverage ? 'TB tuần' : 'Tổng điểm'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -193,7 +194,7 @@ export const LeaderboardCard: React.FC<LeaderboardCardProps> = ({
                         {summary.student.name}
                       </div>
                       <div className="text-[9px] text-slate-500 font-medium">
-                        {summary.student.group || 'Tổ 1'} • {summary.rank}
+                        {summary.student.group || 'Tổ 1'} {summary.period ? `• ${summary.period.weeks.length} tuần` : `• ${summary.rank}`}
                       </div>
                     </td>
                     <td className="py-1.5 px-2 text-center text-[10px] font-bold">
@@ -209,7 +210,12 @@ export const LeaderboardCard: React.FC<LeaderboardCardProps> = ({
                       )}
                     </td>
                     <td className="py-1.5 px-2 text-right font-black text-indigo-800">
-                      {totalScore}đ
+                      {formatNumber(totalScore)}đ
+                      {summary.period && (
+                        <span className="block text-[9px] text-slate-500 font-semibold whitespace-nowrap">
+                          tổng {formatNumber(summary.period.total)}đ
+                        </span>
+                      )}
                     </td>
                   </tr>
                 );
