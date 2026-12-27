@@ -1,3 +1,4 @@
+import { safeFileName } from '../utils/filename';
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { ClassInfo, StudentViolationSummary } from '../types';
 import { DutySortMode, generateDutySchedule, generateDutyScheduleText } from '../utils/dutySchedule';
@@ -95,7 +96,7 @@ export const DutyScheduleModal: React.FC<DutyScheduleModalProps> = ({
       setIsExportingImage(true);
       onToast('Đang tạo ảnh bảng trực nhật sắc nét...', 'info');
       const canvas = await exportElementToCanvas(cardRef.current);
-      const filename = `Truc_Nhat_Lop_${classInfo.className}_${timePeriodLabel.replace(/[^a-zA-Z0-9\u00C0-\u1EF9]+/g, '_')}.png`;
+      const filename = `Truc_Nhat_Lop_${safeFileName(classInfo.className)}_${timePeriodLabel.replace(/[^a-zA-Z0-9\u00C0-\u1EF9]+/g, '_')}.png`;
       triggerPngDownload(canvas, filename);
       onToast('Đã tải ảnh bảng trực nhật về máy! Hãy gửi vào nhóm Zalo lớp.', 'success');
     } catch (err) {
@@ -114,7 +115,7 @@ export const DutyScheduleModal: React.FC<DutyScheduleModalProps> = ({
       const blob = await canvasToPngBlob(canvas);
 
       if (blob) {
-        const file = new File([blob], `Truc_Nhat_Lop_${classInfo.className}.png`, { type: 'image/png' });
+        const file = new File([blob], `Truc_Nhat_Lop_${safeFileName(classInfo.className)}.png`, { type: 'image/png' });
         const shared = await shareViaMobile({
           title: `Lịch trực nhật lớp ${classInfo.className}`,
           text: `Bảng tổng hợp vi phạm & lịch trực nhật ${timePeriodLabel}`,
@@ -124,7 +125,7 @@ export const DutyScheduleModal: React.FC<DutyScheduleModalProps> = ({
       }
 
       // Desktop / unsupported share fallback: download image and open Zalo
-      triggerPngDownload(canvas, `Truc_Nhat_Lop_${classInfo.className}.png`);
+      triggerPngDownload(canvas, `Truc_Nhat_Lop_${safeFileName(classInfo.className)}.png`);
       onToast('Đã tải ảnh về máy và mở Zalo! Thầy/Cô thả ảnh vừa tải vào nhóm lớp nhé.', 'success');
       window.open('https://zalo.me/', '_blank');
     } catch (err) {

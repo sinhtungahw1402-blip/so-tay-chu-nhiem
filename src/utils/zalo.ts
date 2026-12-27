@@ -8,6 +8,10 @@ export function cleanPhoneNumber(phone: string): string {
   if (cleaned.startsWith('84') && cleaned.length >= 11) {
     cleaned = '0' + cleaned.substring(2);
   }
+  // Excel lưu SĐT dạng số nên mất số 0 đầu: 987654321 -> 0987654321
+  if (/^[35789]\d{8}$/.test(cleaned)) {
+    cleaned = '0' + cleaned;
+  }
   return cleaned;
 }
 
@@ -50,7 +54,7 @@ export function validateVietnamesePhone(rawPhone: string): PhoneValidationResult
     // Vinaphone
     '088', '091', '094', '083', '084', '085', '081', '082',
     // Vietnamobile
-    '092', '056', '058',
+    '092', '052', '056', '058',
     // Gmobile
     '099', '059',
     // Itelecom / Wintel

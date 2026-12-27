@@ -1,3 +1,4 @@
+import { safeFileName } from '../utils/filename';
 import React, { useState, useRef, useMemo } from 'react';
 import { ClassInfo, StudentViolationSummary, TimeFilterType } from '../types';
 import { generateLeaderboard, generateLeaderboardText } from '../utils/leaderboard';
@@ -96,7 +97,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
       setIsExportingImage(true);
       onToast('Đang tạo ảnh Bảng Vàng xếp hạng sắc nét...', 'info');
       const canvas = await exportElementToCanvas(cardRef.current);
-      const filename = `Bang_Vang_Xep_Hang_Lop_${classInfo.className}_${safePeriodSlug}.png`;
+      const filename = `Bang_Vang_Xep_Hang_Lop_${safeFileName(classInfo.className)}_${safePeriodSlug}.png`;
       triggerPngDownload(canvas, filename);
       onToast('Đã tải ảnh Bảng Vàng về máy! Hãy gửi vào nhóm Zalo lớp để tuyên dương.', 'success');
     } catch (err) {
@@ -113,7 +114,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
       setIsExportingImage(true);
       const canvas = await exportElementToCanvas(cardRef.current);
       const blob = await canvasToPngBlob(canvas);
-      const filename = `Bang_Vang_Xep_Hang_Lop_${classInfo.className}_${safePeriodSlug}.png`;
+      const filename = `Bang_Vang_Xep_Hang_Lop_${safeFileName(classInfo.className)}_${safePeriodSlug}.png`;
 
       if (blob) {
         const file = new File([blob], filename, { type: 'image/png' });

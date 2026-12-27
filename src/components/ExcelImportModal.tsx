@@ -1,21 +1,30 @@
 import React, { useState, useRef } from 'react';
-import { Student } from '../types';
+import { BonusRecord, Student, ViolationRecord } from '../types';
 import { downloadSampleExcel, parseStudentsFromExcel } from '../utils/excel';
+import { isSampleOnly } from '../utils/storage';
+import { ImportedStudent, planImport } from '../utils/students';
 import { X, FileSpreadsheet, Download, Upload, CheckCircle2, AlertTriangle } from 'lucide-react';
 
 interface ExcelImportModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onImport: (students: Student[], mode: 'replace' | 'append') => void;
+  onImport: (students: ImportedStudent[], mode: 'replace' | 'append') => void;
+  currentStudents: Student[];
+  records: ViolationRecord[];
+  bonusRecords: BonusRecord[];
 }
 
 export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
   isOpen,
   onClose,
   onImport,
+  currentStudents,
+  records,
+  bonusRecords,
 }) => {
-  const [parsedStudents, setParsedStudents] = useState<Student[]>([]);
-  const [importMode, setImportMode] = useState<'replace' | 'append'>('replace');
+  const [parsedStudents, setParsedStudents] = useState<ImportedStudent[]>([]);
+  const [chosenMode, setImportMode] = useState<'replace' | 'append' | null>(null);
+  const importMode = chosenMode ?? (isSampleOnly() ? 'replace' : 'append');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [fileName, setFileName] = useState('');
@@ -46,9 +55,28 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
     }
   };
 
+  const plan = planImport(currentStudents, parsedStudents, importMode);
+  const historyOf = (list: Student[]) => {
+    const ids = new Set(list.map(s => s.id));
+    return [...records, ...bonusRecords].filter(r => ids.has(r.studentId)).length;
+  };
+  const removed = importMode === 'replace' ? plan.absent : [];
+
   const handleConfirm = () => {
     if (parsedStudents.length === 0) return;
+    if (
+      removed.length > 0 &&
+      !isSampleOnly() &&
+      !confirm(
+        `⚠️ ${removed.length} em đang có trong lớp nhưng KHÔNG có trong file sẽ bị bỏ khỏi danh sách:\n` +
+          `${removed.slice(0, 15).map(s => s.name).join(', ')}${removed.length > 15 ? '…' : ''}\n\n` +
+          `Các em này có ${historyOf(removed)} lượt chấm. Ứng dụng sẽ tải file sao lưu trước. Tiếp tục?`
+      )
+    ) {
+      return;
+    }
     onImport(parsedStudents, importMode);
+    handleReset();
     onClose();
   };
 
@@ -164,7 +192,7 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
                     />
                     <div>
                       <p className="font-bold">Thay thế toàn bộ</p>
-                      <p className="text-[10px] text-slate-500">Xóa danh sách cũ, nạp mới hoàn toàn</p>
+                      <p className="text-[10px] text-slate-500">Bỏ em không có trong file, giữ lịch sử em trùng</p>
                     </div>
                   </label>
 
@@ -184,10 +212,24 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
                     />
                     <div>
                       <p className="font-bold">Gộp thêm vào</p>
-                      <p className="text-[10px] text-slate-500">Giữ danh sách cũ, thêm học sinh mới</p>
+                      <p className="text-[10px] text-slate-500">Giữ danh sách cũ, cập nhật em trùng, thêm em mới</p>
                     </div>
                   </label>
                 </div>
+              </div>
+
+              <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-xl text-[11px] text-blue-950 space-y-0.5">
+                <p>
+                  • <strong>{plan.matched} em</strong> đã có trong lớp: cập nhật thông tin, giữ nguyên lịch sử chấm
+                </p>
+                <p>
+                  • <strong>{plan.added} em</strong> thêm mới
+                </p>
+                {plan.absent.length > 0 && (
+                  <p className={importMode === 'replace' ? 'text-rose-700 font-bold' : ''}>
+                    • {plan.absent.length} em không có trong file: {importMode === 'replace' ? 'sẽ bị bỏ khỏi lớp' : 'vẫn giữ trong lớp'}
+                  </p>
+                )}
               </div>
 
               {/* Preview table */}
@@ -201,7 +243,7 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
                     <div key={idx} className="p-2.5 flex items-center justify-between hover:bg-slate-50">
                       <div>
                         <span className="font-bold text-slate-800">{s.stt}. {s.name}</span>
-                        <span className="ml-2 text-[10px] text-slate-500">({s.gender} - {s.group})</span>
+                        <span className="ml-2 text-[10px] text-slate-500">{[!s.missing.includes('gender') && s.gender, !s.missing.includes('group') && s.group].filter(Boolean).join(' - ')}</span>
                       </div>
                       <div className="text-right">
                         <span className="text-[11px] font-mono text-blue-600 font-medium">

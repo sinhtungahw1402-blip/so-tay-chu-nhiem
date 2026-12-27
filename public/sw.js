@@ -1,29 +1,48 @@
-// Cache name - bumped to invalidate stale cache
-const _CACHE_NAME = 'so-chu-nhiem-v13';
+// Cho app mở được khi mất mạng. Luôn ưu tiên bản mới trên mạng, chỉ dùng bản lưu khi không có mạng.
+// Chỉ lưu file của app; dữ liệu lớp học KHÔNG nằm ở đây.
+const CACHE = 'so-chu-nhiem-v14';
 
-self.addEventListener('install', () => {
-  self.skipWaiting();
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(CACHE);
+      const page = await fetch('./', { cache: 'no-cache' });
+      const html = await page.clone().text();
+      await cache.put('./', page);
+      const files = [...html.matchAll(/(?:src|href)="(\.\/[^"]+)"/g)].map((m) => m[1]);
+      await cache.addAll([...new Set(files)]);
+      await self.skipWaiting();
+    })()
+  );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
-        keys.map((key) => caches.delete(key))
-      );
-    })
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter((k) => k.startsWith('so-chu-nhiem-') && k !== CACHE).map((k) => caches.delete(k)));
+      await self.clients.claim();
+    })()
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
-  // Always network first so latest deployed JS/HTML is loaded
+  const { request } = event;
+  // Chỉ xử lý file của app; đồng bộ và cổng gửi tin đi thẳng ra mạng
+  if (request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return;
+  const isPage = request.mode === 'navigate';
   event.respondWith(
-    fetch(event.request)
-      .then((networkResponse) => {
-        return networkResponse;
-      })
-      .catch(() => caches.match(event.request))
+    (async () => {
+      const cache = await caches.open(CACHE);
+      try {
+        const response = await fetch(request, isPage ? { cache: 'no-cache' } : undefined);
+        if (response.ok) await cache.put(isPage ? './' : request, response.clone());
+        return response;
+      } catch (err) {
+        const saved = await cache.match(isPage ? './' : request);
+        if (saved) return saved;
+        throw err;
+      }
+    })()
   );
 });

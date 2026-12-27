@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Student, ClassInfo, ViolationRecord, BonusRecord } from '../types';
-import { getZaloChatUrl } from '../utils/zalo';
+import { cleanPhoneNumber, getZaloChatUrl } from '../utils/zalo';
+import { formatDateVN, normalizeDob } from '../utils/date';
 import { buildStudentSummary, formatScoreFormula } from '../utils/scoring';
 import { downloadSampleExcel, exportStudentsToExcel } from '../utils/excel';
 import {
@@ -196,7 +197,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         </span>
                       </div>
                       <p className="text-[10px] text-slate-500 mt-0.5">
-                        {s.group || 'Tổ 1'} {s.dob ? `• Sinh: ${s.dob}` : ''} {s.notes ? `• ${s.notes}` : ''}
+                        {s.group || 'Tổ 1'} {s.dob ? `• Sinh: ${formatDateVN(normalizeDob(s.dob))}` : ''} {s.notes ? `• ${s.notes}` : ''}
                       </p>
                       <p className="text-[10px] text-slate-500 mt-0.5">
                         Điểm nề nếp: <strong className="text-slate-800">{summary.currentScore}đ</strong>
@@ -218,9 +219,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     </button>
                     <button
                       onClick={() => {
-                        if (confirm(`Bạn có chắc muốn xóa học sinh ${s.name}?`)) {
+                        const history = [...records, ...bonusRecords].filter(r => r.studentId === s.id).length;
+                        if (confirm(`Bạn có chắc muốn xóa học sinh ${s.name}?${history > 0 ? `\n\nEm này có ${history} lượt chấm, sau khi xóa sẽ không còn hiện trong báo cáo.` : ''}`)) {
                           onDeleteStudent(s.id);
-                          onToast(`Đã xóa học sinh ${s.name}`, 'info');
                         }
                       }}
                       className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
@@ -244,7 +245,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     {s.parentPhone ? (
                       <>
                         <a
-                          href={`tel:${s.parentPhone}`}
+                          href={`tel:${cleanPhoneNumber(s.parentPhone)}`}
                           className="flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] rounded-lg transition-colors"
                         >
                           <Phone className="w-3 h-3 text-emerald-600" />

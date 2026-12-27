@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ClassInfo,
   Student,
@@ -27,13 +27,20 @@ import {
   saveGatewayConfig,
   getStoredFailedDispatches,
   addFailedDispatches,
-  clearFailedDispatches
+  clearFailedDispatches,
+  isSampleOnly,
+  hasUnseenBrokenData,
+  markBrokenDataSeen,
+  SAVE_ERROR_EVENT
 } from './utils/storage';
+import { daysSinceFileBackup, downloadBackupFile, protectBefore, takeSnapshot } from './utils/safety';
+import { ImportedStudent, planImport, planRelink } from './utils/students';
 import { getTodayDateString } from './utils/date';
 
 import { Navbar } from './components/Navbar';
 import { BottomNav, TabType } from './components/BottomNav';
 import { Toast, ToastMessage } from './components/Toast';
+import { SafetyBanner } from './components/SafetyBanner';
 
 import { StudentModal } from './components/StudentModal';
 import { ExcelImportModal } from './components/ExcelImportModal';
@@ -91,7 +98,7 @@ export const App: React.FC = () => {
   const [bulkSendPeriodLabel, setBulkSendPeriodLabel] = useState<string>('');
   const [bulkSendInitialMode, setBulkSendInitialMode] = useState<'group' | 'individual' | 'zaloweb'>('group');
 
-  // Cloud PIN Sync Modal state
+  // Cloud Sync Modal state
   const [isCloudSyncOpen, setIsCloudSyncOpen] = useState(false);
 
   // Toast Helper
@@ -103,6 +110,32 @@ export const App: React.FC = () => {
   const dismissToast = (id: string) => {
     setToasts(prev => prev.filter(t => t.id !== id));
   };
+
+  const [daysSinceBackup, setDaysSinceBackup] = useState<number | null>(daysSinceFileBackup);
+
+  const [hasBrokenData, setHasBrokenData] = useState(hasUnseenBrokenData);
+
+  const handleDownloadBackup = () => {
+    downloadBackupFile();
+    setDaysSinceBackup(daysSinceFileBackup());
+    addToast('Đã tạo file sao lưu (.json). Hãy gửi file vào Zalo "Cloud của tôi" hoặc Google Drive để giữ lâu dài.', 'success');
+  };
+
+  useEffect(() => {
+    // Không lưu được thì phải biết ngay, vì tắt app là mất
+    const onSaveError = () =>
+      alert('⚠️ CHƯA LƯU ĐƯỢC! Bộ nhớ trình duyệt đã đầy.\n\nHãy vào Cài đặt ➔ Sao lưu dữ liệu ra file ngay, và chưa đóng ứng dụng.');
+    // App đang mở ở tab khác vừa lưu: nạp lại, kẻo tab này ghi đè bằng dữ liệu cũ
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key.startsWith('sochunhiem_')) handleReloadAllData();
+    };
+    window.addEventListener(SAVE_ERROR_EVENT, onSaveError);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(SAVE_ERROR_EVENT, onSaveError);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
 
   // Student Actions
   const handleSaveStudent = (savedStudent: Student) => {
@@ -122,31 +155,48 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleDeleteStudent = (id: string) => {
+  const handleDeleteStudent = async (id: string) => {
+    if (!(await takeSnapshot('Trước khi xóa một học sinh'))) {
+      addToast('Không tạo được bản sao lưu nên chưa xóa. Hãy tải file sao lưu trước!', 'error');
+      return;
+    }
     setStudents(prev => {
       const updated = prev.filter(s => s.id !== id);
       saveStudents(updated);
       return updated;
     });
+    addToast('Đã xóa học sinh khỏi lớp', 'info');
   };
 
-  const handleImportStudents = (newStudents: Student[], mode: 'replace' | 'append') => {
-    setStudents(prev => {
-      let updated: Student[];
-      if (mode === 'replace') {
-        updated = [...newStudents];
-      } else {
-        const existingMap = new Map(prev.map(s => [s.name.trim().toLowerCase(), s]));
-        newStudents.forEach(s => {
-          existingMap.set(s.name.trim().toLowerCase(), s);
-        });
-        updated = Array.from(existingMap.values());
-      }
-      updated.sort((a, b) => a.stt - b.stt);
-      saveStudents(updated);
-      addToast(`Đã nạp thành công ${newStudents.length} học sinh từ file Excel!`, 'success');
-      return updated;
-    });
+  const handleImportStudents = async (newStudents: ImportedStudent[], mode: 'replace' | 'append') => {
+    if (!(await protectBefore('Trước khi nhập Excel'))) return;
+    setDaysSinceBackup(daysSinceFileBackup());
+    const plan = planImport(getStoredStudents(), newStudents, mode);
+    if (!saveStudents(plan.students)) return;
+    setStudents(plan.students);
+    addToast(`Đã nhập: ${plan.matched} em cập nhật (giữ nguyên lịch sử), ${plan.added} em mới. Lớp có ${plan.students.length} em.`, 'success');
+  };
+
+  // Nối lại các lượt chấm bị mất liên kết do nhập Excel ở bản cũ
+  const relink = planRelink(students, records, bonusRecords);
+  const handleRelink = async () => {
+    const shown = relink.names.slice(0, 15).join(', ') + (relink.names.length > 15 ? ` và ${relink.names.length - 15} em khác` : '');
+    if (
+      !confirm(
+        `Nối ${relink.fixed} lượt chấm về cho ${relink.names.length} em theo đúng họ tên:\n${shown}\n\n` +
+          (relink.leftover > 0 ? `${relink.leftover} lượt khác của em không còn trong lớp hoặc trùng tên sẽ được giữ nguyên.\n\n` : '') +
+          'Ứng dụng sẽ sao lưu trước. Điểm của các em này sẽ thay đổi vì lỗi cũ được tính lại. Tiếp tục?'
+      )
+    ) {
+      return;
+    }
+    if (!(await protectBefore('Trước khi nối lại lịch sử'))) return;
+    setDaysSinceBackup(daysSinceFileBackup());
+    const plan = planRelink(getStoredStudents(), getStoredRecords(), getStoredBonusRecords());
+    if (!saveRecords(plan.violations) || !saveBonusRecords(plan.bonuses)) return;
+    setRecords(plan.violations);
+    setBonusRecords(plan.bonuses);
+    addToast(`Đã nối lại ${plan.fixed} lượt chấm!`, 'success');
   };
 
   // Category Actions
@@ -310,6 +360,21 @@ export const App: React.FC = () => {
       {/* Main View Container */}
       <main className="flex-1 w-full max-w-md mx-auto">
         {activeTab === 'overview' && (
+          <SafetyBanner
+            hasBrokenData={hasBrokenData}
+            onBrokenSeen={() => {
+              markBrokenDataSeen();
+              setHasBrokenData(false);
+            }}
+            needBackup={!isSampleOnly() && (daysSinceBackup === null || daysSinceBackup >= 14)}
+            daysSinceBackup={daysSinceBackup}
+            relinkCount={relink.fixed}
+            onBackup={handleDownloadBackup}
+            onRelink={handleRelink}
+          />
+        )}
+
+        {activeTab === 'overview' && (
           <OverviewView
             students={students}
             records={records}
@@ -406,6 +471,7 @@ export const App: React.FC = () => {
             }}
             onDeleteBonusCategory={handleDeleteBonusCategory}
             onReloadAllData={handleReloadAllData}
+            onDownloadBackup={handleDownloadBackup}
             onOpenCloudSync={() => setIsCloudSyncOpen(true)}
             onToast={addToast}
           />
@@ -426,13 +492,16 @@ export const App: React.FC = () => {
         onClose={() => setIsStudentModalOpen(false)}
         onSave={handleSaveStudent}
         editingStudent={editingStudent}
-        nextStt={students.length + 1}
+        nextStt={students.reduce((max, s) => Math.max(max, s.stt), 0) + 1}
       />
 
       <ExcelImportModal
         isOpen={isExcelImportOpen}
         onClose={() => setIsExcelImportOpen(false)}
         onImport={handleImportStudents}
+        currentStudents={students}
+        records={records}
+        bonusRecords={bonusRecords}
       />
 
       <ViolationCategoryModal
@@ -478,18 +547,7 @@ export const App: React.FC = () => {
       <CloudSyncModal
         isOpen={isCloudSyncOpen}
         onClose={() => setIsCloudSyncOpen(false)}
-        onRestoreSuccess={(data) => {
-          setClassInfo(data.classInfo);
-          setStudents(data.students);
-          setCategories(data.violationCategories);
-          setRecords(data.violationRecords);
-          // File sao lưu cũ không có trường điểm cộng: giữ nguyên dữ liệu
-          // điểm cộng hiện tại, không xóa về 0.
-          if (data.bonusCategories) setBonusCategories(data.bonusCategories);
-          if (data.bonusRecords) setBonusRecords(data.bonusRecords);
-          if (data.gatewayConfig) setGatewayConfig(data.gatewayConfig);
-          if (data.failedDispatches) setFailedDispatches(data.failedDispatches);
-        }}
+        onRestoreSuccess={handleReloadAllData}
         onToast={addToast}
       />
 

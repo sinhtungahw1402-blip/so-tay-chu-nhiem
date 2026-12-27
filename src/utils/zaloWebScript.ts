@@ -1,6 +1,8 @@
 import { BulkSendTarget } from '../components/BulkSendModal';
+import { cleanPhoneNumber } from './zalo';
 
-export const ZALO_BATCH_PREFIX = 'SCN_ZALO_BATCH:';
+// Đổi tiền tố để dấu trang bản cũ (có thể gửi nhầm người) không đọc được dữ liệu mới
+export const ZALO_BATCH_PREFIX = 'SCN_ZALO_BATCH3:';
 
 interface ScriptTarget {
   index: number;
@@ -15,7 +17,7 @@ function mapTargetsForScript(targets: BulkSendTarget[]): ScriptTarget[] {
   return targets.map((t, idx) => ({
     index: idx + 1,
     studentName: t.student.name,
-    phone: (t.student.parentPhone || '').trim().replace(/[\s.-]/g, ''),
+    phone: cleanPhoneNumber(t.student.parentPhone),
     message: t.message,
     status: 'idle',
     reason: '',
@@ -65,6 +67,11 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
 
   var isRunning = false;
   var delaySec = 3;
+  var askEach = true;
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
 
   var panel = document.createElement('div');
   panel.id = 'sochunhiem-auto-panel';
@@ -74,10 +81,10 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
     '<div style="background:linear-gradient(135deg,#0068ff 0%,#0050c8 100%);color:white;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;">',
       '<div>',
         '<div style="font-weight:800;font-size:14px;display:flex;align-items:center;gap:6px;">',
-          '<span id="scn-header-title">🏫 Sổ Chủ Nhiệm Lớp ' + className + '</span>',
-          '<span style="background:#fef08a;color:#854d0e;font-size:10px;padding:2px 6px;border-radius:10px;font-weight:900;">TỰ ĐỘNG v2</span>',
+          '<span id="scn-header-title">🏫 Sổ Chủ Nhiệm Lớp ' + esc(className) + '</span>',
+          '<span style="background:#fef08a;color:#854d0e;font-size:10px;padding:2px 6px;border-radius:10px;font-weight:900;">TỰ ĐỘNG v3</span>',
         '</div>',
-        '<div id="scn-header-subtitle" style="font-size:11px;opacity:0.9;margin-top:2px;">' + scriptSubTitle + '</div>',
+        '<div id="scn-header-subtitle" style="font-size:11px;opacity:0.9;margin-top:2px;">' + esc(scriptSubTitle) + '</div>',
       '</div>',
       '<button id="scn-close-btn" style="background:rgba(255,255,255,0.2);border:none;color:white;width:28px;height:28px;border-radius:50%;cursor:pointer;font-size:16px;font-weight:bold;">✕</button>',
     '</div>',
@@ -115,6 +122,11 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
         '</div>',
       '</div>',
 
+      '<label style="display:flex;gap:6px;align-items:flex-start;padding:4px 16px 8px;font-size:11px;color:#9f1239;cursor:pointer;">',
+        '<input id="scn-ask-each" type="checkbox" checked style="margin-top:2px;">',
+        '<span>Hỏi lại trước khi gửi từng em (nên bật cho đến khi thấy công cụ luôn mở đúng phụ huynh)</span>',
+      '</label>',
+
       '<div id="scn-list-container" style="flex:1;overflow-y:auto;max-height:280px;padding:4px 16px;"></div>',
 
       '<div style="padding:14px 16px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;gap:8px;">',
@@ -142,6 +154,10 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
   var delaySelect = document.getElementById('scn-delay-select');
   var closeBtn = document.getElementById('scn-close-btn');
 
+  document.getElementById('scn-ask-each').onchange = function(e) {
+    askEach = e.target.checked;
+  };
+
   function renderList() {
     listContainer.innerHTML = targets.map(function(t, i) {
       var badge = '';
@@ -153,9 +169,9 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
       return [
         '<div id="scn-item-' + i + '" style="padding:8px 0;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #f1f5f9;font-size:12px;">',
           '<div style="min-width:0;flex:1;">',
-            '<div style="font-weight:700;color:#1e293b;">' + t.index + '. ' + t.studentName + '</div>',
-            '<div style="font-size:11px;color:#64748b;font-family:monospace;">' + (t.phone || 'Chưa có SĐT') + '</div>',
-            (t.reason ? '<div style="font-size:10px;color:#e11d48;margin-top:2px;">⚠️ ' + t.reason + '</div>' : ''),
+            '<div style="font-weight:700;color:#1e293b;">' + t.index + '. ' + esc(t.studentName) + '</div>',
+            '<div style="font-size:11px;color:#64748b;font-family:monospace;">' + esc(t.phone || 'Chưa có SĐT') + '</div>',
+            (t.reason ? '<div style="font-size:10px;color:#e11d48;margin-top:2px;">⚠️ ' + esc(t.reason) + '</div>' : ''),
           '</div>',
           '<div id="scn-badge-' + i + '" style="margin-left:8px;font-weight:700;font-size:11px;">' + badge + '</div>',
         '</div>'
@@ -442,6 +458,56 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
     return { ok: false, tried: tried };
   }
 
+  function getChatTitle() {
+    var spots = ['#header .header-title', '#header [class*="title"]', '#chatViewHeader [class*="title"]', '#chatView [class*="header"] [class*="title"]', 'header [class*="title"]'];
+    for (var i = 0; i < spots.length; i++) {
+      var list = document.querySelectorAll(spots[i]);
+      for (var k = 0; k < list.length; k++) {
+        if (panel.contains(list[k]) || !isElementUsable(list[k])) continue;
+        var t = textOf(list[k]).replace(/\\s+/g, ' ').trim();
+        if (t) return t.slice(0, 80);
+      }
+    }
+    return '';
+  }
+
+  function visibleSearchItems() {
+    var all = document.querySelectorAll('.global-search__item, [class*="search-item"], #contact-search-results [class*="item"]');
+    return Array.prototype.filter.call(all, function(el) {
+      return !panel.contains(el) && isElementUsable(el) && !(el.closest && el.closest('.conv-item'));
+    });
+  }
+
+  function hasPhone(el, phone) {
+    var sep = '[ .()\\u00a0-]*';
+    var tail = phone.replace(/^0/, '').split('').join(sep);
+    return new RegExp('(^|[^0-9])(0|84)' + sep + tail + '([^0-9]|$)').test(textOf(el));
+  }
+
+  function findPhoneResult(phone, oldItems) {
+    var items = visibleSearchItems();
+    var withPhone = items.filter(function(el) { return hasPhone(el, phone); });
+    withPhone = withPhone.map(function(el) {
+      return (el.closest && el.closest('.global-search__item')) || el;
+    }).filter(function(el, i, list) {
+      return list.indexOf(el) === i && !list.some(function(o) { return o !== el && el.contains(o); });
+    });
+    if (withPhone.length === 1) return { el: withPhone[0], sure: true, many: false };
+    if (withPhone.length > 1) return { el: null, sure: false, many: true };
+    var fresh = items.filter(function(el) { return oldItems.indexOf(el) === -1; });
+    fresh = fresh.filter(function(el) {
+      return !fresh.some(function(o) { return o !== el && o.contains(el); });
+    });
+    if (fresh.length === 1) return { el: fresh[0], sure: false, many: false };
+    return { el: null, sure: false, many: fresh.length > 1 };
+  }
+
+  function cancelTarget(target, searchInput) {
+    target.status = 'idle';
+    renderList();
+    setInputValue(searchInput, '');
+  }
+
   async function sendToStudent(target) {
     target.status = 'sending';
     target.reason = '';
@@ -466,37 +532,48 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
       return;
     }
 
+    var titleBefore = getChatTitle();
+    setInputValue(searchInput, '');
+    await sleep(400);
+    var oldItems = visibleSearchItems();
     searchInput.focus();
     setInputValue(searchInput, target.phone);
 
-    await sleep(1600);
-
-    var searchResults = document.querySelectorAll('.global-search__item, .conv-item, [class*="search-item"], .highlight');
-    var targetResult = null;
-
-    if (searchResults && searchResults.length > 0) {
-      targetResult = searchResults[0];
-    } else {
-      var allDivs = document.querySelectorAll('#contact-search-results div, .conv-item__name');
-      for (var d = 0; d < allDivs.length; d++) {
-        var div = allDivs[d];
-        if (div.innerText && (div.innerText.indexOf(target.phone) !== -1 || div.innerText.indexOf('Tìm kiếm') !== -1)) {
-          targetResult = div;
-          break;
-        }
-      }
+    var found = { el: null, sure: false, many: false };
+    for (var w = 0; w < 12 && !found.sure && isRunning; w++) {
+      await sleep(500);
+      found = findPhoneResult(target.phone, oldItems);
     }
+    if (!isRunning) { cancelTarget(target, searchInput); return; }
 
-    if (!targetResult) {
+    if (!found.el) {
       target.status = 'failed';
-      target.reason = 'Không tìm thấy tài khoản Zalo với SĐT này';
+      target.reason = found.many
+        ? 'Tìm thấy nhiều kết quả, không chắc đâu là phụ huynh — hãy gửi thủ công em này'
+        : 'Không tìm thấy tài khoản Zalo với SĐT này';
       renderList();
       setInputValue(searchInput, '');
       return;
     }
 
-    targetResult.click();
+    triggerFullClick(found.el);
     await sleep(1400);
+
+    var title = getChatTitle();
+    var sameChat = !title || title === titleBefore;
+    if (askEach || !found.sure || sameChat) {
+      var ok = confirm('Gửi tin của em ' + target.studentName + ' (SĐT ' + target.phone + ')?\\n\\nKhung chat đang mở: ' + (title || 'không đọc được tên, hãy nhìn trên màn hình')
+        + (found.sure ? '' : '\\n\\n⚠️ Zalo không hiện số điện thoại trong kết quả tìm.')
+        + (sameChat ? '\\n\\n⚠️ Có thể khung chat chưa đổi sang người mới.' : '')
+        + '\\n\\nBấm OK nếu ĐÚNG phụ huynh, Hủy để bỏ qua em này.');
+      if (!ok) {
+        target.status = 'failed';
+        target.reason = 'Đã bỏ qua vì chưa chắc đúng phụ huynh';
+        renderList();
+        setInputValue(searchInput, '');
+        return;
+      }
+    }
 
     if (isFriendRequestPending()) {
       target.status = 'failed';
@@ -526,6 +603,13 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
     chatInput = getLiveChatInput() || chatInput;
     chatInput.contentEditable = 'true';
     chatInput.focus();
+    if (document.activeElement !== chatInput && !chatInput.contains(document.activeElement)) {
+      target.status = 'failed';
+      target.reason = 'Không đặt được con trỏ vào khung nhập tin nhắn';
+      renderList();
+      return;
+    }
+    if (!isRunning) { cancelTarget(target, searchInput); return; }
     document.execCommand('selectAll', false, null);
     document.execCommand('insertText', false, target.message);
 
@@ -544,7 +628,11 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
     renderList();
   }
 
+  var loopActive = false;
+
   async function startBulkSending() {
+    if (loopActive) return;
+    loopActive = true;
     isRunning = true;
     startBtn.style.display = 'none';
     stopBtn.style.display = 'block';
@@ -573,8 +661,17 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
       }
     }
 
+    var stopped = !isRunning;
     isRunning = false;
+    loopActive = false;
+    stopBtn.disabled = false;
     startBtn.style.display = 'block';
+    if (stopped) {
+      startBtn.innerText = '▶ GỬI TIẾP';
+      stopBtn.style.display = 'none';
+      statusLabel.innerText = 'Đã dừng lại: ' + successCount + ' em đã gửi';
+      return;
+    }
     startBtn.innerText = failedCount > 0 ? '↺ GỬI LẠI CÁC SỐ LỖI' : '✓ ĐÃ HOÀN TẤT TOÀN BỘ';
     stopBtn.style.display = 'none';
     if (failedCount > 0) {
@@ -598,9 +695,8 @@ function buildZaloWebRunnerScript(embeddedPayloadExpr: string): string {
 
   stopBtn.onclick = function() {
     isRunning = false;
-    statusLabel.innerText = 'Đã dừng lại';
-    startBtn.style.display = 'block';
-    stopBtn.style.display = 'none';
+    stopBtn.disabled = true;
+    statusLabel.innerText = 'Đang dừng, chờ xong em hiện tại...';
   };
 })();`;
 }

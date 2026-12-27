@@ -1,5 +1,10 @@
 import * as XLSX from 'xlsx';
-import { Student, StudentViolationSummary } from '../types';
+import { ClassInfo, Student, StudentViolationSummary } from '../types';
+import { formatDateVN, normalizeDob } from './date';
+import { safeFileName, safeSheetName } from './filename';
+import { formatScoreFormula } from './scoring';
+import { ImportedStudent } from './students';
+import { cleanPhoneNumber } from './zalo';
 
 export function downloadSampleExcel(): void {
   const sampleData = [
@@ -54,23 +59,28 @@ export function downloadSampleExcel(): void {
   XLSX.writeFile(workbook, 'Mau_Danh_Sach_Hoc_Sinh_Chu_Nhiem.xlsx');
 }
 
-export async function parseStudentsFromExcel(file: File): Promise<Student[]> {
-  const arrayBuffer = await file.arrayBuffer();
-  const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+export async function parseStudentsFromExcel(file: File): Promise<ImportedStudent[]> {
+  // CSV đọc nguyên chữ (raw) để không mất số 0 đầu và không đảo ngày/tháng kiểu Mỹ
+  const workbook = /\.csv$/i.test(file.name)
+    ? XLSX.read(await file.text(), { type: 'string', raw: true })
+    : XLSX.read(await file.arrayBuffer(), { type: 'array' });
   const sheetName = workbook.SheetNames[0];
   const worksheet = workbook.Sheets[sheetName];
 
   // Convert to JSON array of objects
   const rawRows: Record<string, unknown>[] = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
 
-  const students: Student[] = [];
+  const students: ImportedStudent[] = [];
 
   rawRows.forEach((row, index) => {
     // Normalization helper
     const keys = Object.keys(row);
-    const getVal = (patterns: string[]): string => {
+    const getVal = (patterns: string[], not?: RegExp): string => {
       for (const pattern of patterns) {
-        const foundKey = keys.find(k => k.toLowerCase().trim().includes(pattern.toLowerCase().trim()));
+        const foundKey = keys.find(k => {
+          const key = k.normalize('NFC').toLowerCase().trim();
+          return key.includes(pattern) && !not?.test(key);
+        });
         if (foundKey && row[foundKey] !== undefined && row[foundKey] !== null) {
           return String(row[foundKey]).trim();
         }
@@ -78,7 +88,7 @@ export async function parseStudentsFromExcel(file: File): Promise<Student[]> {
       return '';
     };
 
-    const name = getVal(['họ và tên', 'họ tên', 'tên học sinh', 'tên', 'ho va ten', 'ho ten']);
+    const name = getVal(['họ và tên', 'họ tên', 'tên học sinh', 'tên', 'ho va ten', 'ho ten'], /phụ huynh|bố|mẹ|cha/);
     if (!name) return; // Skip empty rows
 
     const rawStt = getVal(['stt', 'số thứ tự', 'so thu tu']);
@@ -87,15 +97,26 @@ export async function parseStudentsFromExcel(file: File): Promise<Student[]> {
     const rawGender = getVal(['giới tính', 'gioi tinh', 'nam/nữ', 'phái']);
     const gender: 'Nam' | 'Nữ' = rawGender.toLowerCase().includes('nữ') || rawGender.toLowerCase().includes('nu') ? 'Nữ' : 'Nam';
 
-    const dob = getVal(['ngày sinh', 'ngaysinh', 'ngay sinh', 'năm sinh', 'dob']);
+    const dob = normalizeDob(getVal(['ngày sinh', 'ngaysinh', 'ngay sinh', 'năm sinh', 'dob']));
     
     // Clean phone number (remove spaces, dots, dashes)
-    let parentPhone = getVal(['sđt phụ huynh', 'sđt ph', 'số điện thoại', 'điện thoại', 'sdt', 'zalo', 'phone']);
-    parentPhone = parentPhone.replace(/[^0-9]/g, '');
+    // Ô ghi nhiều số thì lấy số đầu tiên
+    const rawPhone = getVal(['sđt phụ huynh', 'sđt ph', 'số điện thoại', 'điện thoại', 'sđt', 'sdt', 'zalo', 'phone']);
+    const parentPhone = cleanPhoneNumber(rawPhone.split(/[,;/\n]/).find(x => /\d/.test(x)) || '');
 
-    const parentName = getVal(['tên phụ huynh', 'họ tên phụ huynh', 'phụ huynh', 'người giám hộ']);
-    const group = getVal(['tổ', 'nhóm', 'to', 'to hoc tap']) || 'Tổ 1';
+    const parentName = getVal(['tên phụ huynh', 'họ tên phụ huynh', 'phụ huynh', 'người giám hộ'], /sđt|sdt|điện thoại|zalo|phone|số/);
+    const rawGroup = getVal(['tổ', 'nhóm', 'to', 'to hoc tap']);
+    const group = /^\d+$/.test(rawGroup) ? `Tổ ${rawGroup}` : rawGroup || 'Tổ 1';
     const notes = getVal(['ghi chú', 'ghi chu', 'chức vụ', 'năng khiếu', 'chú thích']);
+
+    const missing: (keyof Student)[] = [];
+    if (!rawStt || isNaN(stt)) missing.push('stt');
+    if (!rawGender) missing.push('gender');
+    if (!dob) missing.push('dob');
+    if (!parentPhone) missing.push('parentPhone');
+    if (!parentName) missing.push('parentName');
+    if (!rawGroup) missing.push('group');
+    if (!notes) missing.push('notes');
 
     students.push({
       id: `stu_${Date.now()}_${index}_${Math.random().toString(36).substring(2, 6)}`,
@@ -107,6 +128,7 @@ export async function parseStudentsFromExcel(file: File): Promise<Student[]> {
       parentName,
       group,
       notes,
+      missing,
     });
   });
 
@@ -118,8 +140,8 @@ export function exportStudentsToExcel(students: Student[], className: string): v
     'STT': s.stt || (idx + 1),
     'Họ và tên': s.name,
     'Giới tính': s.gender,
-    'Ngày sinh': s.dob || '',
-    'SĐT Phụ huynh (Zalo)': s.parentPhone,
+    'Ngày sinh': formatDateVN(normalizeDob(s.dob || '')),
+    'SĐT Phụ huynh (Zalo)': cleanPhoneNumber(s.parentPhone),
     'Tên phụ huynh': s.parentName || '',
     'Tổ': s.group || '',
     'Ghi chú': s.notes || ''
@@ -138,11 +160,11 @@ export function exportStudentsToExcel(students: Student[], className: string): v
   ];
 
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, `Lop_${className}`);
-  XLSX.writeFile(workbook, `Danh_Sach_Hoc_Sinh_Lop_${className}.xlsx`);
+  XLSX.utils.book_append_sheet(workbook, worksheet, safeSheetName(`Lop_${className}`));
+  XLSX.writeFile(workbook, `Danh_Sach_Hoc_Sinh_Lop_${safeFileName(className)}.xlsx`);
 }
 
-export function exportViolationReportToExcel(summaries: StudentViolationSummary[], className: string, timeLabel: string): void {
+export function exportViolationReportToExcel(summaries: StudentViolationSummary[], classInfo: ClassInfo, timeLabel: string): void {
   const exportData = summaries.map((item, idx) => ({
     'STT': item.student.stt || (idx + 1),
     'Họ và tên': item.student.name,
@@ -153,7 +175,7 @@ export function exportViolationReportToExcel(summaries: StudentViolationSummary[
     'Số lượt cộng điểm': item.totalBonusRecords,
     'Tổng điểm cộng': item.totalPointsAdded,
     'Điểm rèn luyện còn lại': item.currentScore,
-    'Điểm nề nếp (công thức)': `100 + ${item.totalPointsAdded} − ${item.totalPointsDeducted} = ${item.currentScore}`,
+    'Điểm nề nếp (công thức)': formatScoreFormula(classInfo.initialScore, item.totalPointsAdded, item.totalPointsDeducted, item.currentScore),
     'Xếp loại nề nếp': item.rank,
     'Chi tiết lỗi': item.records.map(r => `${r.date}: ${r.categoryName}${r.note ? ` (${r.note})` : ''}`).join('; '),
     'Chi tiết điểm cộng': (item.bonusRecords || []).map(r => `${r.date}: ${r.categoryName} (+${r.pointsAdded}đ)${r.note ? ` (${r.note})` : ''}`).join('; ')
@@ -184,5 +206,5 @@ export function exportViolationReportToExcel(summaries: StudentViolationSummary[
   const bonusSheet = XLSX.utils.json_to_sheet(bonusRows);
   XLSX.utils.book_append_sheet(workbook, bonusSheet, 'ChiTietDiemCong');
 
-  XLSX.writeFile(workbook, `Bao_Cao_Ne_Nep_Lop_${className}_${timeLabel.replace(/\s+/g, '_')}.xlsx`);
+  XLSX.writeFile(workbook, `Bao_Cao_Ne_Nep_Lop_${safeFileName(classInfo.className)}_${safeFileName(timeLabel)}.xlsx`);
 }

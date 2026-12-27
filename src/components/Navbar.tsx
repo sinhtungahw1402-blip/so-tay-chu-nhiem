@@ -36,10 +36,10 @@ export const Navbar: React.FC<NavbarProps> = ({ classInfo, onOpenCloudSync }) =>
             type="button"
             onClick={onOpenCloudSync}
             className="flex items-center gap-1.5 bg-white/20 hover:bg-white/30 active:scale-95 px-2.5 py-1.5 rounded-xl border border-white/30 text-white font-bold transition-all shadow-xs"
-            title="Đồng bộ nhanh Đám mây qua mã PIN 6 số"
+            title="Chuyển dữ liệu sang máy khác (có mã hóa)"
           >
             <Cloud className="w-3.5 h-3.5 text-yellow-300" />
-            <span className="text-[11px]">Đồng bộ PIN</span>
+            <span className="text-[11px]">Đồng bộ</span>
           </button>
         )}
       </div>

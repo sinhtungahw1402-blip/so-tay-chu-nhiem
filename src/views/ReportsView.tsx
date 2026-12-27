@@ -146,11 +146,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   // Sort according to teacher's selected sort criterion ('violations' or 'points')
   const displaySummaries = sortSummariesByMode(filteredSummaries, sortBy);
 
-  const totalClassViolations = filteredRecords.length;
+  // Chỉ tính các em đang có trong lớp, để tổng khớp với danh sách bên dưới
+  const totalClassViolations = summaries.reduce((n, s) => n + s.totalViolations, 0);
   const totalViolatedStudents = summaries.filter(s => s.totalViolations > 0).length;
   const goodStudentsCount = students.length - totalViolatedStudents;
-  const totalClassBonusRecords = filteredBonusRecords.length;
-  const totalClassPointsAdded = filteredBonusRecords.reduce((sum, r) => sum + r.pointsAdded, 0);
+  const totalClassBonusRecords = summaries.reduce((n, s) => n + s.totalBonusRecords, 0);
+  const totalClassPointsAdded = summaries.reduce((n, s) => n + s.totalPointsAdded, 0);
   const studentsWithBonusCount = summaries.filter(s => s.totalBonusRecords > 0).length;
 
   // Export full class summary to Excel
@@ -159,7 +160,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       onToast('Chưa có học sinh để xuất báo cáo!', 'error');
       return;
     }
-    exportViolationReportToExcel(summaries, classInfo.className, timeLabel);
+    exportViolationReportToExcel(summaries, classInfo, timeLabel);
     onToast(`Đã xuất báo cáo Excel cho lớp ${classInfo.className}!`, 'success');
   };
 

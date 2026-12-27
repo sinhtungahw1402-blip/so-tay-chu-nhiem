@@ -85,115 +85,142 @@ export const SAMPLE_STUDENTS: Student[] = [
   { id: 'stu_8', stt: 8, name: 'Bùi Tuấn Nam', gender: 'Nam', dob: '2012-04-20', parentPhone: '0123456789', parentName: 'Chú Bùi Văn Tuấn', group: 'Tổ 4', notes: 'SĐT đầu số cũ cần cập nhật' },
 ];
 
-export function getStoredClassInfo(): ClassInfo {
+const PREFIX = 'sochunhiem_';
+export const SAVE_ERROR_EVENT = 'scn-save-error';
+
+const BROKEN_SEEN_KEY = 'scn_da_xem_du_lieu_hong';
+const brokenKeys = () => Object.keys(localStorage).filter(k => k.startsWith(PREFIX) && k.includes('__hong_')).sort().join();
+/** Có mục dữ liệu hỏng đã cất riêng mà thầy/cô chưa xem cảnh báo. */
+export const hasUnseenBrokenData = (): boolean => brokenKeys() !== '' && brokenKeys() !== localStorage.getItem(BROKEN_SEEN_KEY);
+export const markBrokenDataSeen = (): void => localStorage.setItem(BROKEN_SEEN_KEY, brokenKeys());
+
+/** Ghi một mục. Không ghi được (bộ nhớ đầy) thì báo ngay, không im lặng. */
+function write(key: string, value: unknown): boolean {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.CLASS_INFO);
-    if (!raw) return DEFAULT_CLASS_INFO;
-    return JSON.parse(raw);
-  } catch {
-    return DEFAULT_CLASS_INFO;
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch (err) {
+    console.error(err);
+    window.dispatchEvent(new Event(SAVE_ERROR_EVENT));
+    return false;
   }
 }
 
-export function saveClassInfo(info: ClassInfo): void {
-  localStorage.setItem(STORAGE_KEYS.CLASS_INFO, JSON.stringify(info));
-}
-
-export function getStoredStudents(): Student[] {
+/** Mục đọc không được: cất nguyên bản sang khóa khác, không để bị ghi đè mất. */
+function setAside(key: string, raw: string, empty: unknown): void {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.STUDENTS);
-    if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.STUDENTS, JSON.stringify(SAMPLE_STUDENTS));
-      return SAMPLE_STUDENTS;
-    }
-    return JSON.parse(raw);
-  } catch {
-    return SAMPLE_STUDENTS;
+    localStorage.setItem(`${key}__hong_${Date.now()}`, raw);
+    localStorage.setItem(key, JSON.stringify(empty));
+  } catch (err) {
+    console.error(err);
   }
 }
 
-export function saveStudents(students: Student[]): void {
-  localStorage.setItem(STORAGE_KEYS.STUDENTS, JSON.stringify(students));
+function readList<T extends { id: string }>(key: string, whenMissing: T[], whenBroken: T[] = []): T[] {
+  const raw = localStorage.getItem(key);
+  if (!raw) return whenMissing;
+  try {
+    const list = JSON.parse(raw);
+    if (Array.isArray(list)) return validItems(list);
+  } catch {
+    // xử lý bên dưới
+  }
+  setAside(key, raw, whenBroken);
+  return whenBroken;
 }
 
-export function getStoredCategories(): ViolationCategory[] {
+function readObject<T extends object>(key: string, whenMissing: T, base: T): T {
+  const raw = localStorage.getItem(key);
+  if (!raw) return whenMissing;
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.CATEGORIES);
-    if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(DEFAULT_VIOLATION_CATEGORIES));
-      return DEFAULT_VIOLATION_CATEGORIES;
-    }
-    return JSON.parse(raw);
+    const obj = JSON.parse(raw);
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) return { ...base, ...obj };
   } catch {
-    return DEFAULT_VIOLATION_CATEGORIES;
+    // xử lý bên dưới
+  }
+  setAside(key, raw, base);
+  return base;
+}
+
+const validItems = <T extends { id: string }>(x: T[]): T[] => x.filter(i => i && typeof i === 'object' && i.id);
+
+const EMPTY_CLASS_INFO: ClassInfo = {
+  className: '',
+  schoolName: '',
+  teacherName: '',
+  teacherPhone: '',
+  schoolYear: '',
+  currentSemester: 'HK1',
+  initialScore: 100,
+};
+
+/** Toàn bộ dữ liệu của app, nguyên văn như đang lưu. */
+export function dumpRaw(): Record<string, string> {
+  const out: Record<string, string> = {};
+  Object.keys(localStorage)
+    .filter(k => k.startsWith(PREFIX))
+    .sort()
+    .forEach(k => {
+      out[k] = localStorage.getItem(k) || '';
+    });
+  return out;
+}
+
+/** Thay toàn bộ dữ liệu bằng một bản nguyên văn; ghi dở mà lỗi thì trả lại như cũ. */
+export function writeRaw(raw: Record<string, string>): boolean {
+  const before = dumpRaw();
+  const put = (data: Record<string, string>) => {
+    Object.keys(dumpRaw()).forEach(k => localStorage.removeItem(k));
+    Object.entries(data).forEach(([k, v]) => localStorage.setItem(k, v));
+  };
+  try {
+    put(raw);
+    return true;
+  } catch (err) {
+    console.error(err);
+    put(before);
+    return false;
   }
 }
 
-export function saveCategories(categories: ViolationCategory[]): void {
-  localStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(categories));
+/** Máy chưa có dữ liệu thật: vẫn là 8 học sinh mẫu, chưa đặt tên lớp và chưa chấm lượt nào. */
+export function isSampleOnly(): boolean {
+  const raw = localStorage.getItem(STORAGE_KEYS.STUDENTS);
+  return (
+    (!raw || raw === JSON.stringify(SAMPLE_STUDENTS)) &&
+    !localStorage.getItem(STORAGE_KEYS.CLASS_INFO) &&
+    [STORAGE_KEYS.RECORDS, STORAGE_KEYS.BONUS_RECORDS].every(k => ['', '[]'].includes(localStorage.getItem(k) || ''))
+  );
 }
 
-export function getStoredRecords(): ViolationRecord[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.RECORDS);
-    if (!raw) return [];
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
-}
+export const getStoredClassInfo = (): ClassInfo =>
+  readObject(STORAGE_KEYS.CLASS_INFO, DEFAULT_CLASS_INFO, EMPTY_CLASS_INFO);
+export const saveClassInfo = (info: ClassInfo): boolean => write(STORAGE_KEYS.CLASS_INFO, info);
 
-export function saveRecords(records: ViolationRecord[]): void {
-  localStorage.setItem(STORAGE_KEYS.RECORDS, JSON.stringify(records));
-}
+export const getStoredStudents = (): Student[] => readList(STORAGE_KEYS.STUDENTS, SAMPLE_STUDENTS);
+export const saveStudents = (students: Student[]): boolean => write(STORAGE_KEYS.STUDENTS, students);
 
-// Bonus Categories & Records (Điểm cộng)
-// Dữ liệu cũ chưa có 2 khóa này vẫn đọc bình thường: danh mục mặc định, 0 lượt cộng.
-export function getStoredBonusCategories(): BonusCategory[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.BONUS_CATEGORIES);
-    if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.BONUS_CATEGORIES, JSON.stringify(DEFAULT_BONUS_CATEGORIES));
-      return DEFAULT_BONUS_CATEGORIES;
-    }
-    return JSON.parse(raw);
-  } catch {
-    return DEFAULT_BONUS_CATEGORIES;
-  }
-}
+export const getStoredCategories = (): ViolationCategory[] =>
+  readList(STORAGE_KEYS.CATEGORIES, DEFAULT_VIOLATION_CATEGORIES, DEFAULT_VIOLATION_CATEGORIES);
+export const saveCategories = (categories: ViolationCategory[]): boolean => write(STORAGE_KEYS.CATEGORIES, categories);
 
-export function saveBonusCategories(categories: BonusCategory[]): void {
-  localStorage.setItem(STORAGE_KEYS.BONUS_CATEGORIES, JSON.stringify(categories));
-}
+export const getStoredRecords = (): ViolationRecord[] => readList<ViolationRecord>(STORAGE_KEYS.RECORDS, []);
+export const saveRecords = (records: ViolationRecord[]): boolean => write(STORAGE_KEYS.RECORDS, records);
 
-export function getStoredBonusRecords(): BonusRecord[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.BONUS_RECORDS);
-    if (!raw) return [];
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
-}
+// Điểm cộng: dữ liệu cũ chưa có 2 khóa này vẫn đọc bình thường (danh mục mặc định, 0 lượt cộng).
+export const getStoredBonusCategories = (): BonusCategory[] =>
+  readList(STORAGE_KEYS.BONUS_CATEGORIES, DEFAULT_BONUS_CATEGORIES, DEFAULT_BONUS_CATEGORIES);
+export const saveBonusCategories = (categories: BonusCategory[]): boolean =>
+  write(STORAGE_KEYS.BONUS_CATEGORIES, categories);
 
-export function saveBonusRecords(records: BonusRecord[]): void {
-  localStorage.setItem(STORAGE_KEYS.BONUS_RECORDS, JSON.stringify(records));
-}
+export const getStoredBonusRecords = (): BonusRecord[] => readList<BonusRecord>(STORAGE_KEYS.BONUS_RECORDS, []);
+export const saveBonusRecords = (records: BonusRecord[]): boolean => write(STORAGE_KEYS.BONUS_RECORDS, records);
 
-// Failed Dispatches Log
-export function getStoredFailedDispatches(): FailedDispatchRecord[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.FAILED_DISPATCHES);
-    if (!raw) return [];
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
-}
-
-export function saveFailedDispatches(records: FailedDispatchRecord[]): void {
-  localStorage.setItem(STORAGE_KEYS.FAILED_DISPATCHES, JSON.stringify(records));
-}
+// Nhật ký các số chưa gửi được
+export const getStoredFailedDispatches = (): FailedDispatchRecord[] =>
+  readList<FailedDispatchRecord>(STORAGE_KEYS.FAILED_DISPATCHES, []);
+export const saveFailedDispatches = (records: FailedDispatchRecord[]): boolean =>
+  write(STORAGE_KEYS.FAILED_DISPATCHES, records);
 
 export function addFailedDispatches(newRecords: FailedDispatchRecord[]): void {
   const current = getStoredFailedDispatches();
@@ -206,20 +233,10 @@ export function clearFailedDispatches(): void {
   localStorage.removeItem(STORAGE_KEYS.FAILED_DISPATCHES);
 }
 
-// Gateway Config
-export function getStoredGatewayConfig(): GatewayConfig {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.GATEWAY_CONFIG);
-    if (!raw) return DEFAULT_GATEWAY_CONFIG;
-    return JSON.parse(raw);
-  } catch {
-    return DEFAULT_GATEWAY_CONFIG;
-  }
-}
-
-export function saveGatewayConfig(config: GatewayConfig): void {
-  localStorage.setItem(STORAGE_KEYS.GATEWAY_CONFIG, JSON.stringify(config));
-}
+// Cổng gửi tin
+export const getStoredGatewayConfig = (): GatewayConfig =>
+  readObject(STORAGE_KEYS.GATEWAY_CONFIG, DEFAULT_GATEWAY_CONFIG, DEFAULT_GATEWAY_CONFIG);
+export const saveGatewayConfig = (config: GatewayConfig): boolean => write(STORAGE_KEYS.GATEWAY_CONFIG, config);
 
 // Backup & Restore
 export function createBackupPayload(): AppBackupData {
@@ -238,61 +255,61 @@ export function createBackupPayload(): AppBackupData {
   };
 }
 
-export function restoreBackupPayload(data: AppBackupData, mode: 'overwrite' | 'merge' = 'overwrite'): { success: boolean; message: string } {
-  if (!data || !data.classInfo || !Array.isArray(data.students)) {
+/** File/mã sao lưu có dùng được không. */
+export function isBackupData(data: unknown): data is AppBackupData {
+  const d = data as AppBackupData | null;
+  return !!d && typeof d === 'object' && !!d.classInfo && typeof d.classInfo === 'object' && Array.isArray(d.students);
+}
+
+function mergeById<T extends { id: string }>(current: T[], incoming: T[]): T[] {
+  const map = new Map(current.map(x => [x.id, x]));
+  incoming.forEach(x => map.set(x.id, x));
+  return Array.from(map.values());
+}
+
+/**
+ * Phục hồi dữ liệu. Phần nào bản sao lưu KHÔNG có (ví dụ bản cũ chưa có điểm cộng) thì giữ nguyên
+ * phần đang có trong máy. Ghi dở mà lỗi thì trả lại y như trước.
+ */
+export function restoreBackupPayload(
+  data: AppBackupData,
+  mode: 'overwrite' | 'merge' = 'overwrite'
+): { success: boolean; message: string } {
+  if (!isBackupData(data)) {
     return { success: false, message: 'Tệp sao lưu không đúng định dạng của Sổ Chủ Nhiệm Số!' };
   }
+  const before = dumpRaw();
+  const over = mode === 'overwrite';
+  const put = <T extends { id: string }>(
+    incoming: T[] | undefined,
+    get: () => T[],
+    save: (x: T[]) => boolean
+  ): boolean =>
+    !Array.isArray(incoming) || save(over ? validItems(incoming) : mergeById(get(), validItems(incoming)));
 
-  if (mode === 'overwrite') {
-    saveClassInfo(data.classInfo);
-    saveStudents(data.students);
-    saveCategories(data.violationCategories || DEFAULT_VIOLATION_CATEGORIES);
-    saveRecords(data.violationRecords || []);
-    // File sao lưu cũ (không có trường điểm cộng) vẫn phục hồi được: giữ danh mục
-    // mặc định và 0 lượt cộng, không mất dữ liệu cũ.
-    saveBonusCategories(data.bonusCategories || DEFAULT_BONUS_CATEGORIES);
-    saveBonusRecords(data.bonusRecords || []);
-    if (data.failedDispatches) saveFailedDispatches(data.failedDispatches);
-    if (data.gatewayConfig) saveGatewayConfig(data.gatewayConfig);
-  } else {
-    // Merge mode
-    const curStudents = getStoredStudents();
-    const curRecords = getStoredRecords();
-    const curCategories = getStoredCategories();
+  const ok =
+    (!over || saveClassInfo({ ...EMPTY_CLASS_INFO, ...data.classInfo })) &&
+    put(data.students, getStoredStudents, saveStudents) &&
+    put(data.violationCategories, getStoredCategories, saveCategories) &&
+    put(data.violationRecords, getStoredRecords, saveRecords) &&
+    put(data.bonusCategories, getStoredBonusCategories, saveBonusCategories) &&
+    put(data.bonusRecords, getStoredBonusRecords, saveBonusRecords) &&
+    put(data.failedDispatches, getStoredFailedDispatches, x => saveFailedDispatches(x.slice(0, 200))) &&
+    (!over || !data.gatewayConfig || saveGatewayConfig({ ...DEFAULT_GATEWAY_CONFIG, ...data.gatewayConfig }));
 
-    const studentMap = new Map<string, Student>();
-    curStudents.forEach(s => studentMap.set(s.id, s));
-    data.students.forEach(s => studentMap.set(s.id, s));
-    saveStudents(Array.from(studentMap.values()));
-
-    const catMap = new Map<string, ViolationCategory>();
-    curCategories.forEach(c => catMap.set(c.id, c));
-    (data.violationCategories || []).forEach(c => catMap.set(c.id, c));
-    saveCategories(Array.from(catMap.values()));
-
-    const recordMap = new Map<string, ViolationRecord>();
-    curRecords.forEach(r => recordMap.set(r.id, r));
-    (data.violationRecords || []).forEach(r => recordMap.set(r.id, r));
-    saveRecords(Array.from(recordMap.values()));
-
-    const curBonusCategories = getStoredBonusCategories();
-    const bonusCatMap = new Map<string, BonusCategory>();
-    curBonusCategories.forEach(c => bonusCatMap.set(c.id, c));
-    (data.bonusCategories || []).forEach(c => bonusCatMap.set(c.id, c));
-    saveBonusCategories(Array.from(bonusCatMap.values()));
-
-    const curBonusRecords = getStoredBonusRecords();
-    const bonusRecordMap = new Map<string, BonusRecord>();
-    curBonusRecords.forEach(r => bonusRecordMap.set(r.id, r));
-    (data.bonusRecords || []).forEach(r => bonusRecordMap.set(r.id, r));
-    saveBonusRecords(Array.from(bonusRecordMap.values()));
-
-    if (data.failedDispatches && data.failedDispatches.length > 0) {
-      addFailedDispatches(data.failedDispatches);
-    }
+  if (!ok) {
+    writeRaw(before);
+    return { success: false, message: 'Bộ nhớ máy không đủ chỗ. Dữ liệu cũ được giữ nguyên!' };
   }
-
   return { success: true, message: 'Phục hồi dữ liệu thành công!' };
+}
+
+/** Một dòng mô tả để thầy/cô so sánh trước khi ghi đè. */
+export function describeData(
+  d: Pick<AppBackupData, 'classInfo' | 'students' | 'violationRecords' | 'bonusRecords'>
+): string {
+  const n = (x: unknown) => (Array.isArray(x) ? String(x.length) : 'không có');
+  return `lớp ${d.classInfo.className || '?'}: ${n(d.students)} học sinh, ${n(d.violationRecords)} lượt lỗi, ${n(d.bonusRecords)} lượt cộng điểm`;
 }
 
 export function clearAllData(): void {

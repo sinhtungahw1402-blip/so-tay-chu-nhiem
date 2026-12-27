@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "vite build --ssr tests/logic.test.ts --outDir node_modules/.tmp/tests --logLevel warn && node node_modules/.tmp/tests/logic.test.js",
     "preview": "vite preview",
     "predeploy": "npm run build",
     "deploy": "gh-pages -d dist"

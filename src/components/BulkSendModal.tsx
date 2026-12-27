@@ -3,6 +3,7 @@ import { Student, ViolationRecord, BonusRecord, GatewayConfig, FailedDispatchRec
 import {
   dispatchMessageDirectly,
   copyToClipboard,
+  cleanPhoneNumber,
   getZaloChatUrl,
   validateVietnamesePhone,
   generateClassDailySummaryMessage,
@@ -22,7 +23,6 @@ import {
   RotateCcw,
   Copy,
   Users,
-  Eye,
   Phone,
   Check,
   PhoneOff,
@@ -31,12 +31,10 @@ import {
   MessageCircle,
   Share2,
   HelpCircle,
-  ChevronRight,
   ExternalLink,
   ArrowRight,
   Bot,
   Terminal,
-  Monitor,
   Bookmark
 } from 'lucide-react';
 
@@ -130,7 +128,6 @@ export const BulkSendModal: React.FC<BulkSendModalProps> = ({
   const activeValidation = activeTarget ? validateVietnamesePhone(activeTarget.student.parentPhone || '') : null;
 
   // Counts
-  const totalCount = targets.length;
   const successTargets = targets.filter(t => statusMap[t.student.id]?.status === 'success');
   const failedTargets = targets.filter(t => statusMap[t.student.id]?.status === 'failed');
   const openedTargets = targets.filter(t => statusMap[t.student.id]?.status === 'opened');
@@ -377,7 +374,6 @@ export const BulkSendModal: React.FC<BulkSendModalProps> = ({
     }
   };
 
-  const selectedPreviewTarget = targets.find(t => t.student.id === previewStudentId);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-xs p-0 sm:p-4">
@@ -797,7 +793,7 @@ export const BulkSendModal: React.FC<BulkSendModalProps> = ({
                         </div>
                         {t.student.parentPhone && (
                           <a
-                            href={`tel:${t.student.parentPhone}`}
+                            href={`tel:${cleanPhoneNumber(t.student.parentPhone)}`}
                             className="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded font-bold text-[10px] flex items-center gap-1"
                           >
                             <Phone className="w-3 h-3" />
@@ -893,6 +889,9 @@ export const BulkSendModal: React.FC<BulkSendModalProps> = ({
                         <span>{hasCopiedBookmarklet ? 'Đã chép mã dấu trang' : 'Hoặc chép mã dấu trang'}</span>
                       </button>
                     </div>
+                    <p className="text-[11px] text-rose-700 font-bold">
+                      Đã từng kéo nút này trước đây? Hãy XÓA dấu trang cũ rồi kéo lại nút mới: bản cũ có thể gửi nhầm phụ huynh.
+                    </p>
                     <p className="text-[10px] text-amber-800">
                       * Nếu thanh dấu trang đang ẩn, bấm <kbd className="px-1 py-0.5 bg-white border border-amber-300 rounded font-mono font-bold">Ctrl + Shift + B</kbd> để hiện lên. Hoặc chuột phải vào thanh dấu trang ➔ <em>Thêm trang</em> ➔ dán mã vào ô <strong>URL</strong>.
                     </p>

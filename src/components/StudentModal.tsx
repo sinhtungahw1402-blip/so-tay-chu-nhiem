@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { formatDateVN, normalizeDob } from '../utils/date';
+import { cleanPhoneNumber } from '../utils/zalo';
 import { Student } from '../types';
 import { X, User, Phone, Calendar, Bookmark, Hash } from 'lucide-react';
 
@@ -32,7 +34,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({
       setName(editingStudent.name);
       setStt(editingStudent.stt);
       setGender(editingStudent.gender);
-      setDob(editingStudent.dob || '');
+      setDob(formatDateVN(normalizeDob(editingStudent.dob || '')));
       setParentPhone(editingStudent.parentPhone || '');
       setParentName(editingStudent.parentName || '');
       setGroup(editingStudent.group || 'Tổ 1');
@@ -59,7 +61,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({
       return;
     }
 
-    const cleanedPhone = parentPhone.replace(/[^0-9]/g, '');
+    const cleanedPhone = cleanPhoneNumber(parentPhone);
     if (cleanedPhone && (cleanedPhone.length < 9 || cleanedPhone.length > 11)) {
       setError('Số điện thoại phụ huynh không đúng định dạng!');
       return;
@@ -70,7 +72,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({
       stt: Number(stt) || nextStt,
       name: name.trim(),
       gender,
-      dob: dob.trim(),
+      dob: normalizeDob(dob),
       parentPhone: cleanedPhone,
       parentName: parentName.trim(),
       group: group.trim() || 'Tổ 1',

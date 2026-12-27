@@ -1,7 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { AppBackupData } from '../types';
-import { createBackupPayload, restoreBackupPayload } from '../utils/storage';
-import { generateSyncPin, uploadToCloudSync, downloadFromCloudSync } from '../utils/cloudSync';
+import { createBackupPayload, restoreBackupPayload, describeData, isBackupData, isSampleOnly } from '../utils/storage';
+import { protectBefore } from '../utils/safety';
+import {
+  generateSyncCode,
+  formatSyncCode,
+  normalizeSyncCode,
+  stripSecrets,
+  uploadToCloudSync,
+  downloadFromCloudSync,
+  SYNC_CODE_LENGTH
+} from '../utils/cloudSync';
 import { copyToClipboard } from '../utils/zalo';
 import {
   X,
@@ -23,7 +32,7 @@ import {
 interface CloudSyncModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onRestoreSuccess: (data: AppBackupData) => void;
+  onRestoreSuccess: () => void;
   onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
@@ -54,40 +63,30 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
     setIsUploading(true);
     setUploadSuccess(false);
     setUploadError(null);
-    const pin = generateSyncPin();
-
-    const payload = createBackupPayload();
-    const result = await uploadToCloudSync(payload, pin);
+    const code = generateSyncCode();
+    const result = await uploadToCloudSync(createBackupPayload(), code);
 
     setIsUploading(false);
     if (result.success) {
-      setGeneratedPin(pin);
+      setGeneratedPin(code);
       setUploadSuccess(true);
-      onToast(`Đã tạo mã PIN ${pin}! Dữ liệu đã sẵn sàng để đồng bộ sang máy tính.`, 'success');
+      onToast('Đã mã hóa và gửi dữ liệu. Hãy nhập mã này trên máy kia.', 'success');
     } else {
-      setGeneratedPin(pin); // keep pin so user sees
-      setUploadError(result.error || 'Lỗi khi tải dữ liệu lên đám mây!');
-      onToast(result.error || 'Lỗi khi tải dữ liệu lên đám mây!', 'error');
+      setGeneratedPin('');
+      setUploadError(result.error || 'Lỗi khi gửi dữ liệu!');
+      onToast(result.error || 'Lỗi khi gửi dữ liệu!', 'error');
     }
   };
-
-  // Auto-generate PIN and upload when upload tab opens
-  useEffect(() => {
-    if (isOpen && activeTab === 'upload' && !generatedPin) {
-      handleGenerateAndUpload();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, activeTab]);
 
   if (!isOpen) return null;
 
   // Handle Copy PIN
   const handleCopyPin = async () => {
     if (!generatedPin) return;
-    const ok = await copyToClipboard(generatedPin);
+    const ok = await copyToClipboard(formatSyncCode(generatedPin));
     if (ok) {
       setHasCopiedPin(true);
-      onToast('Đã sao chép mã PIN vào bộ nhớ tạm!', 'success');
+      onToast('Đã sao chép mã đồng bộ!', 'success');
       setTimeout(() => setHasCopiedPin(false), 3000);
     }
   };
@@ -95,7 +94,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   // Copy full backup string for Zalo My Documents fallback
   const handleCopyZaloCode = async () => {
     try {
-      const payload = createBackupPayload();
+      const payload = stripSecrets(createBackupPayload());
       const raw = JSON.stringify(payload);
       // encode as base64 for compact copy-pasting
       const encoded = btoa(unescape(encodeURIComponent(raw)));
@@ -111,60 +110,57 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
     }
   };
 
-  // Handle downloading data using PIN
-  const handleDownload = async () => {
-    const cleanPin = inputPin.trim().replace(/\s+/g, '');
-    if (!cleanPin || cleanPin.length !== 6) {
-      setDownloadError('Vui lòng nhập đủ 6 chữ số mã PIN!');
-      return;
+  // Ghi dữ liệu nhận được vào máy: luôn hỏi và sao lưu trước. Trả về false nếu không ghi.
+  const applyData = async (data: AppBackupData): Promise<boolean> => {
+    if (!isSampleOnly()) {
+      const mine = describeData(createBackupPayload());
+      if (!confirm(`THAY THẾ dữ liệu trên máy này?\n\nĐang có trong máy: ${mine}.\n\nNhận về: ${describeData(data)}.\n\nỨng dụng sẽ tải file sao lưu dữ liệu hiện tại trước.`)) return false;
+      if (!(await protectBefore('Trước khi nhận dữ liệu đồng bộ'))) return false;
     }
+    const res = restoreBackupPayload(stripSecrets(data));
+    if (!res.success) {
+      onToast(res.message, 'error');
+      return false;
+    }
+    onRestoreSuccess();
+    onToast(`Đã nhận ${describeData(data)}.`, 'success');
+    onClose();
+    return true;
+  };
 
+  const handleDownload = async () => {
     setIsDownloading(true);
     setDownloadError(null);
-
-    const result = await downloadFromCloudSync(cleanPin);
+    const result = await downloadFromCloudSync(inputPin);
     setIsDownloading(false);
-
     if (result.success && result.data) {
-      restoreBackupPayload(result.data);
-      onRestoreSuccess(result.data);
-      onToast(
-        `Đồng bộ thành công! Đã tải về dữ liệu lớp ${result.data.classInfo.className} (${result.data.students.length} học sinh).`,
-        'success'
-      );
-      onClose();
+      if (await applyData(result.data)) setInputPin('');
     } else {
-      setDownloadError(result.error || 'Không tìm thấy dữ liệu cho mã PIN này!');
-      onToast(result.error || 'Lỗi khi đồng bộ dữ liệu!', 'error');
+      setDownloadError(result.error || 'Không tìm thấy dữ liệu cho mã này!');
     }
   };
 
-  // Handle restoring from pasted Zalo string
-  const handleRestoreFromManualCode = () => {
+  // Nhận từ đoạn mã đã gửi qua Zalo
+  const handleRestoreFromManualCode = async () => {
     if (!manualCode.trim()) {
       onToast('Vui lòng dán đoạn mã dữ liệu từ Zalo vào ô!', 'error');
       return;
     }
-
+    let parsed: unknown;
     try {
       let jsonStr = manualCode.trim();
       if (jsonStr.startsWith('[SOCHUNIEM_BACKUP]')) {
-        const b64 = jsonStr.replace('[SOCHUNIEM_BACKUP]', '');
-        jsonStr = decodeURIComponent(escape(atob(b64)));
+        jsonStr = decodeURIComponent(escape(atob(jsonStr.replace('[SOCHUNIEM_BACKUP]', ''))));
       }
-
-      const parsed: AppBackupData = JSON.parse(jsonStr);
-      if (!parsed || !parsed.classInfo || !Array.isArray(parsed.students)) {
-        throw new Error('Dữ liệu không đúng cấu trúc!');
-      }
-
-      restoreBackupPayload(parsed);
-      onRestoreSuccess(parsed);
-      onToast(`Đồng bộ thành công dữ liệu lớp ${parsed.classInfo.className}!`, 'success');
-      onClose();
+      parsed = JSON.parse(jsonStr);
     } catch {
-      onToast('Mã dữ liệu không hợp lệ! Vui lòng kiểm tra lại.', 'error');
+      parsed = null;
     }
+    if (!isBackupData(parsed)) {
+      onToast('Mã dữ liệu không hợp lệ! Vui lòng kiểm tra lại.', 'error');
+      return;
+    }
+    if (await applyData(parsed)) setManualCode('');
   };
 
   return (
@@ -179,13 +175,13 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
             </div>
             <div>
               <h2 className="text-sm sm:text-base font-bold flex items-center gap-1.5">
-                <span>Đồng bộ Đám mây (Mã PIN 6 số)</span>
+                <span>Chuyển dữ liệu sang máy khác</span>
                 <span className="text-[10px] bg-yellow-400 text-blue-950 font-black px-1.5 py-0.5 rounded-full">
-                  Nhanh 1s
+                  Mã hóa
                 </span>
               </h2>
               <p className="text-xs text-blue-100 mt-0.5">
-                Chuyển dữ liệu giữa Điện thoại và Máy tính tức thì
+                Chỉ gửi khi Thầy/Cô bấm nút, người ngoài không đọc được
               </p>
             </div>
           </div>
@@ -209,7 +205,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
             }`}
           >
             <ArrowUpCircle className="w-4 h-4 text-purple-600" />
-            <span>Lấy mã PIN (Gửi đi)</span>
+            <span>Gửi đi (lấy mã)</span>
             <span className="text-[10px] bg-purple-100 text-purple-800 font-bold px-1.5 py-0.2 rounded-full">
               Trên ĐT
             </span>
@@ -225,7 +221,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
             }`}
           >
             <ArrowDownCircle className="w-4 h-4 text-emerald-600" />
-            <span>Nhập mã PIN (Nhận về)</span>
+            <span>Nhận về (nhập mã)</span>
             <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.2 rounded-full">
               Trên Máy tính
             </span>
@@ -244,25 +240,25 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                   <span>Dành cho máy đang có dữ liệu (Ví dụ: Điện thoại):</span>
                 </div>
                 <p className="text-[11px] text-purple-800 leading-relaxed">
-                  Hệ thống đã tự động tạo <strong>mã PIN 6 số</strong> bên dưới. Thầy/Cô chỉ cần mở Máy tính và gõ 6 số này vào là dữ liệu sẽ nhảy sang máy tính ngay!
+                  Khi bấm nút, dữ liệu lớp được <strong>mã hóa ngay trên máy này</strong> rồi mới gửi qua máy chủ trung gian ntfy.sh. Chỉ ai có mã bên dưới mới mở được. Mã chỉ dùng được trong vài giờ.
                 </p>
               </div>
 
               {/* Big PIN Display */}
               <div className="p-5 bg-gradient-to-br from-purple-50 via-indigo-50/60 to-white border-2 border-purple-300 rounded-3xl text-center space-y-3 shadow-sm">
                 <span className="text-[11px] font-bold text-purple-700 uppercase tracking-widest block">
-                  Mã PIN đồng bộ của Thầy/Cô:
+                  Mã đồng bộ
                 </span>
 
                 <div className="py-2.5 px-4 bg-white border border-purple-200 rounded-2xl inline-flex items-center justify-center gap-2 shadow-inner">
                   {isUploading ? (
                     <div className="flex items-center gap-2 text-purple-700 py-1">
                       <RefreshCw className="w-5 h-5 animate-spin" />
-                      <span className="text-sm font-bold">Đang tạo mã PIN...</span>
+                      <span className="text-sm font-bold">Đang mã hóa và gửi...</span>
                     </div>
                   ) : (
-                    <span className="text-3xl sm:text-4xl font-mono font-black tracking-widest text-purple-900 selection:bg-purple-200">
-                      {generatedPin ? `${generatedPin.slice(0, 3)} ${generatedPin.slice(3)}` : 'Đang tạo...'}
+                    <span className="text-xl sm:text-3xl font-mono font-black tracking-wider text-purple-900 selection:bg-purple-200">
+                      {generatedPin ? formatSyncCode(generatedPin) : 'Chưa gửi'}
                     </span>
                   )}
                 </div>
@@ -283,17 +279,17 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                     disabled={isUploading}
                     onClick={handleGenerateAndUpload}
                     className="px-3 py-1.5 bg-purple-100 hover:bg-purple-200 text-purple-800 font-bold text-xs rounded-xl transition-colors flex items-center gap-1"
-                    title="Tạo mã mới"
+                    title="Mã hóa, gửi dữ liệu và lấy mã"
                   >
                     <RefreshCw className={`w-3 h-3 ${isUploading ? 'animate-spin' : ''}`} />
-                    <span>Tạo mã mới</span>
+                    <span>{generatedPin ? 'Gửi lại, tạo mã mới' : 'Mã hóa, gửi và lấy mã'}</span>
                   </button>
                 </div>
 
                 {uploadSuccess && (
                   <div className="p-2.5 bg-emerald-50 rounded-xl border border-emerald-200 text-[11px] text-emerald-800 flex items-center justify-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>Đã sẵn sàng! Hãy mở Máy tính và nhập 6 số này.</span>
+                    <span>Đã sẵn sàng! Hãy nhập mã này trên máy kia. Đừng gửi mã cho người khác.</span>
                   </div>
                 )}
 
@@ -308,8 +304,8 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                 <div className="text-left bg-white/80 p-3 rounded-2xl border border-purple-100 text-[11px] text-slate-700 space-y-1">
                   <p className="font-bold text-purple-950">Các bước nhận dữ liệu trên Máy tính:</p>
                   <p>1. Mở link trang web trên máy tính (Laptop/PC).</p>
-                  <p>2. Bấm nút <strong>&quot;Đồng bộ PIN&quot;</strong> góc trên.</p>
-                  <p>3. Chọn tab <strong>&quot;Nhập mã PIN (Nhận về)&quot;</strong> và gõ <strong>{generatedPin}</strong> ➔ Xong!</p>
+                  <p>2. Bấm nút <strong>&quot;Đồng bộ&quot;</strong> góc trên.</p>
+                  <p>3. Chọn tab <strong>&quot;Nhận về&quot;</strong> và gõ mã ở trên.</p>
                 </div>
               </div>
 
@@ -322,7 +318,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-600">
-                  Nếu mạng 4G chập chờn không gửi được mã PIN, Thầy/Cô chỉ cần bấm nút bên dưới để sao chép mã dữ liệu rồi dán vào <strong>My Documents (Zalo)</strong> gửi sang máy tính!
+                  Nếu không gửi được bằng mã, bấm nút dưới để chép dữ liệu rồi dán vào <strong>My Documents (Zalo)</strong> của chính Thầy/Cô. Đoạn này <strong>không mã hóa</strong>, đừng gửi cho người khác.
                 </p>
                 <button
                   type="button"
@@ -345,28 +341,28 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                   <span>Dành cho máy muốn nhận dữ liệu (Ví dụ: Máy tính / Laptop):</span>
                 </div>
                 <p className="text-[11px] text-emerald-800 leading-relaxed">
-                  Nhập mã PIN 6 số đã được tạo từ điện thoại vào ô bên dưới, hệ thống sẽ kéo toàn bộ dữ liệu lớp về máy tính ngay lập tức.
+                  Nhập mã đã tạo ở máy kia. Ứng dụng sẽ cho xem hai bên có gì, hỏi lại và sao lưu trước khi thay thế.
                 </p>
               </div>
 
               {/* PIN input field */}
               <div className="space-y-2">
                 <label className="block text-xs font-bold text-slate-700 text-center uppercase tracking-wider">
-                  Nhập mã PIN 6 số:
+                  Nhập mã đồng bộ:
                 </label>
                 <div className="flex justify-center">
                   <input
                     type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    placeholder="______"
-                    value={inputPin}
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    placeholder="XXXX-XXXX-XXXX"
+                    value={formatSyncCode(inputPin)}
                     onChange={(e) => {
-                      const val = e.target.value.replace(/[^0-9]/g, '');
+                      const val = normalizeSyncCode(e.target.value);
                       setInputPin(val);
                       if (downloadError) setDownloadError(null);
                     }}
-                    className="w-56 text-center text-3xl font-mono font-black tracking-widest py-3 px-4 bg-slate-50 border-2 border-emerald-400 focus:border-emerald-600 focus:bg-white rounded-2xl outline-none transition-all shadow-inner text-slate-900"
+                    className="w-full text-center text-xl font-mono font-black tracking-wider py-3 px-4 bg-slate-50 border-2 border-emerald-400 focus:border-emerald-600 focus:bg-white rounded-2xl outline-none transition-all shadow-inner text-slate-900"
                   />
                 </div>
 
@@ -381,19 +377,19 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
               {/* Action Button */}
               <button
                 type="button"
-                disabled={isDownloading || inputPin.length !== 6}
+                disabled={isDownloading || inputPin.length !== SYNC_CODE_LENGTH}
                 onClick={handleDownload}
                 className="w-full py-3.5 px-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-40 text-white font-extrabold text-sm rounded-2xl shadow-lg shadow-emerald-500/25 transition-all flex items-center justify-center gap-2"
               >
                 {isDownloading ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Đang tải dữ liệu từ đám mây...</span>
+                    <span>Đang tải và giải mã...</span>
                   </>
                 ) : (
                   <>
                     <ArrowDownCircle className="w-4 h-4 text-yellow-300" />
-                    <span>Đồng bộ về máy này ngay</span>
+                    <span>Nhận dữ liệu về máy này</span>
                   </>
                 )}
               </button>
@@ -424,7 +420,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
 
               <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400 text-center">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Dữ liệu được truyền tải bảo mật và tự động xóa sau khi đồng bộ.</span>
+                <span>Dữ liệu được mã hóa trên máy gửi, chỉ mở được bằng mã này.</span>
               </div>
             </div>
           )}

@@ -1,6 +1,8 @@
 import React, { useState, useRef } from 'react';
-import { ClassInfo, ViolationCategory, BonusCategory, AppBackupData, GatewayConfig, FailedDispatchRecord } from '../types';
-import { createBackupPayload, restoreBackupPayload, clearAllData } from '../utils/storage';
+import { ClassInfo, ViolationCategory, BonusCategory, GatewayConfig, FailedDispatchRecord } from '../types';
+import { createBackupPayload, restoreBackupPayload, clearAllData, describeData, isBackupData, isSampleOnly } from '../utils/storage';
+import { protectBefore } from '../utils/safety';
+import { SnapshotCard } from '../components/SnapshotCard';
 import { copyToClipboard } from '../utils/zalo';
 import { formatDateVN } from '../utils/date';
 import {
@@ -42,6 +44,7 @@ interface SettingsViewProps {
   onOpenEditBonusCategory: (category: BonusCategory) => void;
   onDeleteBonusCategory: (id: string) => void;
   onReloadAllData: () => void;
+  onDownloadBackup: () => void;
   onOpenCloudSync?: () => void;
   onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
@@ -62,6 +65,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenEditBonusCategory,
   onDeleteBonusCategory,
   onReloadAllData,
+  onDownloadBackup,
   onOpenCloudSync,
   onToast,
 }) => {
@@ -70,6 +74,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [restoreMode, setRestoreMode] = useState<'overwrite' | 'merge'>('overwrite');
   const [isTestingWebhook, setIsTestingWebhook] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Dữ liệu vừa được phục hồi/đồng bộ: nạp lại ô nhập, kẻo bấm Lưu là ghi đè bằng thông tin cũ
+  const [seen, setSeen] = useState({ classInfo, gatewayConfig });
+  if (seen.classInfo !== classInfo || seen.gatewayConfig !== gatewayConfig) {
+    setSeen({ classInfo, gatewayConfig });
+    if (JSON.stringify(seen.classInfo) !== JSON.stringify(classInfo)) setFormData(classInfo);
+    if (JSON.stringify(seen.gatewayConfig) !== JSON.stringify(gatewayConfig)) setGatewayForm(gatewayConfig);
+  }
 
   const handleSaveInfo = (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,48 +127,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
-  // Export Backup File (.json)
-  const handleExportBackup = () => {
-    const backupData = createBackupPayload();
-    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(backupData, null, 2));
-    const now = new Date();
-    const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const safeClassName = classInfo.className.replace(/\s+/g, '_');
-    const fileName = `SaoLuu_SoChuNhiem_Lop_${safeClassName}_${dateStr}.json`;
-
-    const downloadAnchor = document.createElement('a');
-    downloadAnchor.setAttribute('href', dataStr);
-    downloadAnchor.setAttribute('download', fileName);
-    document.body.appendChild(downloadAnchor);
-    downloadAnchor.click();
-    downloadAnchor.remove();
-
-    onToast('Đã tạo và tải file sao lưu dữ liệu (.json) về máy!', 'success');
-  };
-
-  // Restore Backup File (.json)
-  const handleFileRestore = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Phục hồi từ file sao lưu (.json)
+  const handleFileRestore = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const jsonContent = JSON.parse(event.target?.result as string) as AppBackupData;
-        const res = restoreBackupPayload(jsonContent, restoreMode);
-        if (res.success) {
-          onToast('Phục hồi dữ liệu thành công! Đang tải lại...', 'success');
-          onReloadAllData();
-        } else {
-          onToast(res.message, 'error');
-        }
-      } catch (err) {
-        console.error(err);
-        onToast('Tệp không đúng định dạng JSON sao lưu của ứng dụng!', 'error');
+    try {
+      const data: unknown = JSON.parse(await file.text());
+      if (!isBackupData(data)) {
+        onToast('Tệp sao lưu không đúng định dạng của Sổ Chủ Nhiệm Số!', 'error');
+        return;
       }
-    };
-    reader.readAsText(file);
-    if (fileInputRef.current) fileInputRef.current.value = '';
+      if (!isSampleOnly()) {
+        const what = restoreMode === 'overwrite' ? 'THAY THẾ dữ liệu đang có trong máy' : 'GỘP vào dữ liệu đang có trong máy';
+        if (!confirm(`${what}?\n\nTrong máy: ${describeData(createBackupPayload())}.\n\nTrong file: ${describeData(data)}.\n\nỨng dụng sẽ tải file sao lưu dữ liệu hiện tại trước.`)) return;
+        if (!(await protectBefore('Trước khi phục hồi từ file'))) return;
+      }
+      const res = restoreBackupPayload(data, restoreMode);
+      onToast(res.message, res.success ? 'success' : 'error');
+      if (res.success) onReloadAllData();
+    } catch (err) {
+      console.error(err);
+      onToast('Tệp không đúng định dạng JSON sao lưu của ứng dụng!', 'error');
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
   };
 
   // Copy failed list
@@ -175,12 +169,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
-  const handleResetSample = () => {
-    if (confirm('Bạn có muốn khôi phục lại dữ liệu mẫu ban đầu để dùng thử nghiệm?')) {
-      clearAllData();
-      onReloadAllData();
-      onToast('Đã khôi phục dữ liệu mẫu!', 'success');
+  const handleResetSample = async () => {
+    if (!isSampleOnly()) {
+      const typed = prompt(
+        `⚠️ VIỆC NÀY XÓA TOÀN BỘ DỮ LIỆU THẬT: ${describeData(createBackupPayload())}.\n\nỨng dụng sẽ tải file sao lưu trước. Nếu chắc chắn, hãy gõ chữ XOA:`
+      );
+      if (typed?.trim().toUpperCase() !== 'XOA') return;
+      if (!(await protectBefore('Trước khi xóa để về dữ liệu mẫu'))) return;
     }
+    clearAllData();
+    onReloadAllData();
+    onToast('Đã quay về dữ liệu mẫu!', 'success');
   };
 
   return (
@@ -563,7 +562,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </div>
 
-      {/* 6. ĐỒNG BỘ ĐÁM MÂY (MÃ PIN 6 SỐ) */}
+      {/* 6. ĐỒNG BỘ ĐÁM MÂY (MÃ HÓA) */}
       <div className="bg-gradient-to-br from-indigo-50 via-purple-50 to-blue-50 p-4 rounded-3xl border-2 border-indigo-200 shadow-xs space-y-3">
         <div className="flex items-center gap-2.5">
           <div className="w-10 h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/20">
@@ -573,7 +572,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <h2 className="text-sm font-extrabold text-indigo-950 flex items-center gap-1.5">
               <span>Đồng bộ nhanh Điện thoại & Máy tính</span>
               <span className="text-[10px] bg-indigo-200 text-indigo-900 font-black px-1.5 py-0.5 rounded-full">
-                Mã PIN 6 số
+                Có mã hóa
               </span>
             </h2>
             <p className="text-[11px] text-indigo-700">Chuyển dữ liệu sang máy tính dùng Zalo Web tức thì</p>
@@ -586,7 +585,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           className="w-full py-3 px-4 bg-gradient-to-r from-indigo-600 via-purple-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-black text-xs rounded-2xl shadow-md shadow-indigo-500/25 transition-all flex items-center justify-center gap-2"
         >
           <Sparkles className="w-4 h-4 text-yellow-300" />
-          <span>Mở tính năng Đồng bộ Đám mây (Mã PIN)</span>
+          <span>Mở tính năng Đồng bộ (có mã hóa)</span>
         </button>
       </div>
 
@@ -605,7 +604,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="space-y-2 pt-1 border-t border-slate-100 text-xs">
           <div>
             <button
-              onClick={handleExportBackup}
+              onClick={onDownloadBackup}
               className="w-full py-2.5 px-4 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold rounded-2xl shadow-md shadow-purple-500/20 transition-all flex items-center justify-center gap-2"
             >
               <Download className="w-4 h-4" />
@@ -656,6 +655,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </div>
 
+      <SnapshotCard onReloadAllData={onReloadAllData} onToast={onToast} />
+
       {/* 6. DỮ LIỆU THỬ NGHIỆM */}
       <div className="p-3 text-center">
         <button
@@ -663,7 +664,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           className="text-xs font-semibold text-slate-400 hover:text-slate-600 inline-flex items-center gap-1"
         >
           <RotateCcw className="w-3.5 h-3.5" />
-          <span>Tải lại dữ liệu mẫu lớp 9A1 ban đầu</span>
+          <span>Xóa hết và quay về dữ liệu mẫu lớp 9A1</span>
         </button>
       </div>
     </div>
