@@ -171,19 +171,22 @@ function scoreStudent(
   const { thresholds } = ctx.conduct;
   const joinedWeek = student.joinedDate ? mondayOf(student.joinedDate) : '';
   const own = new Set([...violations, ...bonuses].map(r => mondayOf(r.date)));
+  const base = ctx.classInfo.initialScore || MAX_SCORE;
+  let total = 0;
   const weeks = period.weeks
     .filter(w => counted.has(w) && (w >= joinedWeek || own.has(w)))
     .map(w => {
       const sum = <T extends { date: string }>(list: T[], points: (r: T) => number) =>
         list.reduce((n, r) => (mondayOf(r.date) === w ? n + points(r) : n), 0);
-      return {
-        monday: w,
-        score: clampScore(ctx.classInfo.initialScore, sum(bonuses, r => r.pointsAdded), sum(violations, r => r.pointsDeducted)),
-      };
+      const added = sum(bonuses, r => r.pointsAdded);
+      const deducted = sum(violations, r => r.pointsDeducted);
+      // Tổng cộng dồn tính đủ điểm cộng và trừ, tuần được vượt 100
+      total += base + added - deducted;
+      return { monday: w, score: clampScore(base, added, deducted) };
     });
 
-  const total = weeks.reduce((n, w) => n + w.score, 0);
-  const average = weeks.length ? round2(total / weeks.length) : ctx.classInfo.initialScore || MAX_SCORE;
+  // Trung bình dùng để xếp loại nên mỗi tuần vẫn tối đa 100
+  const average = weeks.length ? round2(weeks.reduce((n, w) => n + w.score, 0) / weeks.length) : base;
   const isLongTerm = period.type === 'hk1' || period.type === 'hk2' || period.type === 'year';
 
   const reasons: string[] = [];

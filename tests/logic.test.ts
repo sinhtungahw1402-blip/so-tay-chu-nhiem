@@ -185,6 +185,7 @@ test('học kì lấy trung bình tuần, tháng/tuần không cộng dồn lỗ
   assert.equal(a.period!.total, 19 * 98 + 1);
   assert.equal(a.currentScore, conduct.round2((19 * 98 + 1) / 19));
   assert.deepEqual([a.rank, b.rank, b.currentScore], ['Tốt', 'Tốt', 100]);
+  assert.equal(b.period!.total, 19 * 100 + 5); // tổng cộng dồn vượt 100 mỗi tuần, trung bình thì không
   // Tuần: như cũ
   const [w] = conduct.summarizeClass([stu('a', 'A')], conduct.getPeriod('week', { now: NOW }), ctx(rs));
   assert.deepEqual([w.currentScore, w.rank, w.period], [98, 'Tốt', undefined]);

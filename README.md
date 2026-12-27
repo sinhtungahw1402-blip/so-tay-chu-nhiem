@@ -48,7 +48,7 @@
   - Không lo bị nhầm lẫn hay ghi đè giữa các lớp, các giáo viên.
   - Mở lại được khi không có mạng Internet (sau lần mở đầu tiên có mạng).
 - **Điểm và xếp loại:**
-  - Tuần tính thang 100. Tháng, học kì, cả năm là trung bình điểm các tuần có chấm; tổng cộng dồn chỉ để thi đua.
+  - Tuần tính thang 100. Tháng, học kì, cả năm là trung bình điểm các tuần có chấm; tổng cộng dồn (tính đủ điểm cộng và trừ, tuần được vượt 100) để thi đua.
   - Học kì có gợi ý mức rèn luyện (Tốt, Khá, Đạt, Chưa đạt) kèm cảnh báo; GVCN chốt mức cuối cùng. Cả năm ghép hai học kì theo Điều 8 Thông tư 22/2021/TT-BGDĐT.
 - **An toàn dữ liệu:**
   - Dữ liệu lớp chỉ nằm trong trình duyệt của máy đang dùng. Hãy thường xuyên bấm **Cài đặt ➔ Sao lưu dữ liệu ra file (.json)** và giữ file ở nơi khác.

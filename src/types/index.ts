@@ -109,7 +109,7 @@ export interface ConductData {
 /** Kết quả của kỳ nhiều tuần (tháng, học kì, năm). */
 export interface PeriodScore {
   weeks: { monday: string; score: number }[];
-  total: number; // cộng dồn, dùng cho thi đua
+  total: number; // cộng dồn đủ điểm cộng và trừ, không giới hạn 100 mỗi tuần; dùng cho thi đua
   average: number;
   suggested: ConductLevel | null;
   reasons: string[]; // các điểm cần giáo viên xem xét
